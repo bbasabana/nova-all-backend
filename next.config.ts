@@ -6,6 +6,8 @@ const config: NextConfig = {
   // the migrations are read at start-up: ship them with every function
   outputFileTracingIncludes: { "/**": ["./drizzle/**/*"] },
   poweredByHeader: false,
+  // a self-contained server (.next/standalone) for Docker hosts such as Miabi; Vercel ignores it
+  output: "standalone",
 };
 
 export default config;

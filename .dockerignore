@@ -1,0 +1,8 @@
+node_modules
+.next
+.env
+.env*.local
+.admin-mot-de-passe.txt
+test-data
+.git
+.vercel

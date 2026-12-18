@@ -48,6 +48,17 @@ Au premier appel, le serveur crée lui-même les tables et l'administrateur par 
 
 > **Modifier une variable** : après avoir changé une variable dans Vercel, il faut **redéployer** (Deployments → ⋯ → Redeploy) pour qu'elle soit prise en compte.
 
+
+### Ou chez Miabi (ou tout hébergeur Docker), à côté de la base
+
+Si la base n'a qu'une adresse interne (par exemple `mb-db-xxxx:5432` chez Miabi), le serveur doit tourner **chez le même hébergeur** : Vercel ne peut pas la joindre.
+
+1. Miabi → **Applications → New application** → **Git repository**.
+2. Repository URL : `https://github.com/bbasabana/nova-all-backend` · Branch : `main` · Build method : **Dockerfile** (le dépôt en contient un).
+3. Container port : **3000** (http) · Network : **default** (le même que la base).
+4. Variables d'environnement : les mêmes qu'à la [section 2](#2-variables-denvironnement), avec l'adresse interne de la base telle quelle dans `DATABASE_URL`.
+5. Ajouter un domaine (route HTTPS) à l'application, puis vérifier `https://<domaine>/api/sante`.
+
 ---
 
 ## 2. Variables d'environnement
