@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nova · Tableau de bord</title>
+<style>
+  :root {
+    --bg: #16161a; --card: #202026; --line: #2e2e36; --fg: #f2f2f5; --dim: #a8a8b3; --faint: #6f6f7a;
+    --nova: #7c6cff; --blue: #3d8bff; --green: #30d158; --orange: #ff9f0a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--fg); }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 24px 60px; }
+  header { display: flex; align-items: center; gap: 14px; margin-bottom: 26px; }
+  .logo { width: 44px; height: 44px; border-radius: 13px; background: linear-gradient(#8e7cff, #3a2fd0); display: grid; place-items: center; box-shadow: 0 6px 18px #3a2fd055; }
+  .logo svg { width: 26px; height: 26px; }
+  h1 { font-size: 22px; margin: 0; font-weight: 600; }
+  .sub { color: var(--dim); font-size: 13px; }
+  .grow { flex: 1; }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 11px; padding: 9px 18px; background: linear-gradient(#4fa3ff, #0a5bd6); color: #fff; cursor: pointer; }
+  button.ghost { background: var(--card); border: 1px solid var(--line); color: var(--fg); }
+  input { font: inherit; width: 100%; padding: 11px 14px; border-radius: 10px; border: 1px solid var(--line); background: #2a2a31; color: var(--fg); outline: none; }
+  input:focus { border-color: var(--nova); }
+  label { display: block; color: var(--dim); font-size: 13px; font-weight: 600; margin: 14px 0 6px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 18px 20px; }
+  .login { max-width: 420px; margin: 70px auto; }
+  .err { color: #ff6b5e; font-size: 13px; margin-top: 12px; min-height: 18px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
+  .kpi .v { font-size: 34px; font-weight: 600; letter-spacing: -0.5px; }
+  .kpi .t { color: var(--dim); font-size: 13px; }
+  .kpi .s { color: var(--faint); font-size: 12px; margin-top: 4px; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
+  @media (max-width: 860px) { .row2 { grid-template-columns: 1fr; } }
+  h2 { font-size: 15px; margin: 0 0 2px; font-weight: 600; }
+  .chart { position: relative; height: 190px; margin-top: 12px; }
+  .chart svg { width: 100%; height: 100%; overflow: visible; }
+  .tip { position: absolute; pointer-events: none; background: #0d0d10; border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; font-size: 12px; white-space: nowrap; transform: translate(-50%, -110%); display: none; }
+  table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13.5px; }
+  th { text-align: left; color: var(--faint); font-weight: 600; font-size: 12px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  td { padding: 9px 10px; border-bottom: 1px solid #26262d; }
+  td.n { text-align: right; font-variant-numeric: tabular-nums; }
+  .pill { display: inline-block; font-size: 11.5px; padding: 2px 8px; border-radius: 99px; background: #2c2a44; color: #c7bfff; margin-right: 4px; }
+  .muted { color: var(--faint); }
+  .hidden { display: none; }
+  details { margin-top: 10px; color: var(--dim); font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo"><svg viewBox="0 0 24 24" fill="none"><path d="M7.4,19 H17 A4.1,4.1 0 0 0 17.7,10.9 A5.9,5.9 0 0 0 6.5,9.5 A4.8,4.8 0 0 0 7.4,19 Z" fill="#fff"/><path d="M9.2,13.6 A2.9,2.9 0 0 1 14.4,12.3 M14.9,10.9 V12.6 H13.2 M14.8,15 A2.9,2.9 0 0 1 9.6,16.3 M9.1,17.7 V16 H10.8" stroke="#3a2fd0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+    <div><h1>Nova · Tableau de bord</h1><div class="sub">Comptes Nova Argent et Nova Tâches, sauvegardes et synchronisations</div></div>
+    <div class="grow"></div>
+    <span id="who" class="sub"></span>
+    <button id="refresh" class="ghost hidden">Actualiser</button>
+    <button id="logout" class="ghost hidden">Se déconnecter</button>
+  </header>
+
+  <!-- sign in: the admin's own Nova account -->
+  <div id="login" class="card login">
+    <h2>Connexion administrateur</h2>
+    <div class="sub">Ton compte Nova (le même e-mail et mot de passe que dans l'application). Ton adresse doit être dans la table « admins ».</div>
+    <label>Adresse e-mail</label><input id="email" type="email" autocomplete="username">
+    <label>Mot de passe</label><input id="pw" type="password" autocomplete="current-password">
+    <details id="cfg"><summary>Adresse du serveur</summary>
+      <label>URL du projet Supabase</label><input id="url" placeholder="https://xxxx.supabase.co">
+      <label>Clé publique (anon)</label><input id="key" placeholder="eyJhbGciOi…">
+    </details>
+    <div style="margin-top:18px"><button id="go">Se connecter</button></div>
+    <div id="err" class="err"></div>
+  </div>
+
+  <div id="board" class="hidden">
+    <div class="kpis" id="kpis"></div>
+    <div class="row2">
+      <div class="card"><h2>Synchronisations par jour</h2><div class="sub">30 derniers jours</div><div class="chart" id="c1"></div></div>
+      <div class="card"><h2>Nouveaux comptes par jour</h2><div class="sub">30 derniers jours</div><div class="chart" id="c2"></div></div>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h2>Utilisateurs</h2><div class="sub">Les 50 derniers inscrits. Les données de chacun sont chiffrées : on ne voit ni montants ni tâches.</div>
+      <table><thead><tr><th>E-mail</th><th>Inscrit le</th><th>Applications</th><th>Dernière synchro</th><th class="n">Synchros</th></tr></thead><tbody id="users"></tbody></table>
+    </div>
+  </div>
+</div>
+
+<script>
+// Fill these two lines once (or type them under « Adresse du serveur »): the same values as in NovaCloud.cs.
+const DEFAULT_URL = "";
+const DEFAULT_KEY = "";
+
+const $ = id => document.getElementById(id);
+const fr = new Intl.NumberFormat("fr-FR");
+const store = { get: k => localStorage.getItem("nova." + k), set: (k, v) => localStorage.setItem("nova." + k, v), del: k => localStorage.removeItem("nova." + k) };
+const conf = () => ({ url: ($("url").value || DEFAULT_URL).trim().replace(/\/$/, ""), key: ($("key").value || DEFAULT_KEY).trim() });
+$("url").value = store.get("url") || DEFAULT_URL; $("key").value = store.get("key") || DEFAULT_KEY;
+if (!$("url").value) $("cfg").open = true;
+
+// The password never goes to the server: like the app, we send a value derived from it (PBKDF2-SHA256).
+async function authSecret(email, password) {
+  const enc = new TextEncoder();
+  const base = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: enc.encode("nova.auth|" + email.trim().toLowerCase()), iterations: 100000 }, base, 256);
+  return btoa(String.fromCharCode(...new Uint8Array(bits)));
+}
+
+async function api(path, body, token) {
+  const c = conf();
+  const r = await fetch(c.url + path, { method: "POST", headers: { apikey: c.key, Authorization: "Bearer " + (token || c.key), "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+  const t = await r.text();
+  if (!r.ok) {
+    if (/invalid login|invalid_credentials/i.test(t)) throw new Error("E-mail ou mot de passe incorrect.");
+    if (/administrateurs/.test(t)) throw new Error("Ce compte n'est pas administrateur : ajoute son e-mail dans la table « admins ».");
+    throw new Error("Le serveur a refusé (" + r.status + ").");
+  }
+  return t ? JSON.parse(t) : null;
+}
+
+async function login() {
+  $("err").textContent = "";
+  const c = conf();
+  if (!c.url || !c.key) { $("err").textContent = "Écris l'adresse du serveur et sa clé publique."; $("cfg").open = true; return; }
+  store.set("url", c.url); store.set("key", c.key);
+  $("go").disabled = true; $("go").textContent = "Connexion…";
+  try {
+    const email = $("email").value.trim();
+    const s = await api("/auth/v1/token?grant_type=password", { email: email.toLowerCase(), password: await authSecret(email, $("pw").value) });
+    sessionStorage.setItem("nova.token", s.access_token); sessionStorage.setItem("nova.email", email);
+    await load();
+  } catch (e) { $("err").textContent = e.message; }
+  $("go").disabled = false; $("go").textContent = "Se connecter";
+}
+
+async function load() {
+  const token = sessionStorage.getItem("nova.token");
+  if (!token) return;
+  let d;
+  try { d = await api("/rest/v1/rpc/admin_stats", {}, token); }
+  catch (e) { sessionStorage.removeItem("nova.token"); $("err").textContent = e.message; show(false); return; }
+  show(true);
+  $("who").textContent = sessionStorage.getItem("nova.email") || "";
+  const mo = (d.octets || 0) / 1048576;
+  const kpis = [
+    ["Utilisateurs", d.utilisateurs, "+" + d.nouveaux_7j + " cette semaine · +" + d.nouveaux_30j + " en 30 jours"],
+    ["Actifs (7 jours)", d.actifs_7j, d.actifs_jour + " aujourd'hui"],
+    ["Synchronisations", d.synchros_7j, "cette semaine · " + d.synchros_jour + " aujourd'hui · " + fr.format(d.synchros_total) + " en tout"],
+    ["Sauvegardes en ligne", d.sauvegardes, (mo < 1 ? Math.round(mo * 1024) + " Ko" : mo.toFixed(1) + " Mo") + " · " + d.anciennes + " anciennes reprises"],
+  ];
+  $("kpis").innerHTML = kpis.map(k => `<div class="card kpi"><div class="t">${k[0]}</div><div class="v">${fr.format(k[1] || 0)}</div><div class="s">${k[2]}</div></div>`).join("");
+  const days = d.par_jour || [];
+  bars($("c1"), days.map(x => ({ label: x.jour, v: x.synchros })), "#7c6cff", "synchronisations");
+  bars($("c2"), days.map(x => ({ label: x.jour, v: x.inscrits })), "#30d158", "nouveaux comptes");
+  const when = s => s ? new Date(s).toLocaleString("fr-FR", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "<span class='muted'>jamais</span>";
+  const esc = s => String(s || "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  $("users").innerHTML = (d.derniers || []).map(u => `<tr><td>${esc(u.email)}</td><td>${when(u.created_at)}</td><td>${(u.apps || "").split(", ").filter(Boolean).map(a => `<span class="pill">${a === "argent" ? "Argent" : "Tâches"}</span>`).join("") || "<span class='muted'>—</span>"}</td><td>${when(u.derniere)}</td><td class="n">${fr.format(u.synchros || 0)}</td></tr>`).join("")
+    || "<tr><td colspan='5' class='muted'>Aucun utilisateur pour l'instant.</td></tr>";
+}
+
+// thin bars with rounded tops, a recessive grid, and a tooltip on hover
+function bars(host, data, color, unit) {
+  host.innerHTML = "";
+  const W = host.clientWidth, H = host.clientHeight, padL = 30, padB = 22, n = data.length || 1;
+  const max = Math.max(1, ...data.map(x => x.v));
+  const top = Math.ceil(max / 4) * 4 || 4;
+  const step = (W - padL) / n, bw = Math.max(3, Math.min(16, step - 4));
+  const y = v => (H - padB) - (v / top) * (H - padB - 6);
+  let s = `<svg viewBox="0 0 ${W} ${H}">`;
+  for (let i = 0; i <= 4; i++) { const v = top * i / 4, yy = y(v); s += `<line x1="${padL}" x2="${W}" y1="${yy}" y2="${yy}" stroke="#2e2e36"/><text x="${padL - 6}" y="${yy + 4}" fill="#6f6f7a" font-size="10.5" text-anchor="end">${v}</text>`; }
+  data.forEach((p, i) => {
+    const x = padL + i * step + (step - bw) / 2, yy = y(p.v), h = (H - padB) - yy;
+    if (p.v > 0) s += `<path d="M${x},${H - padB} V${yy + Math.min(4, h)} q0,-4 4,-4 h${bw - 8} q4,0 4,4 V${H - padB} Z" fill="${color}"/>`;
+    s += `<rect x="${padL + i * step}" y="0" width="${step}" height="${H - padB}" fill="transparent" data-i="${i}"/>`;
+    if (i % 7 === 0 || i === n - 1) s += `<text x="${x + bw / 2}" y="${H - 6}" fill="#6f6f7a" font-size="10.5" text-anchor="middle">${new Date(p.label).toLocaleDateString("fr-FR", { day: "numeric", month: "short" })}</text>`;
+  });
+  s += "</svg><div class='tip'></div>";
+  host.innerHTML = s;
+  const tip = host.querySelector(".tip");
+  host.querySelectorAll("rect[data-i]").forEach(r => {
+    r.addEventListener("mouseenter", () => {
+      const p = data[+r.dataset.i];
+      tip.innerHTML = `<b>${fr.format(p.v)}</b> ${unit}<br><span class="muted">${new Date(p.label).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })}</span>`;
+      tip.style.left = (+r.getAttribute("x") + step / 2) + "px"; tip.style.top = y(p.v) + "px"; tip.style.display = "block";
+    });
+    r.addEventListener("mouseleave", () => tip.style.display = "none");
+  });
+}
+
+function show(on) {
+  $("login").classList.toggle("hidden", on); $("board").classList.toggle("hidden", !on);
+  $("refresh").classList.toggle("hidden", !on); $("logout").classList.toggle("hidden", !on);
+}
+$("go").onclick = login;
+$("pw").addEventListener("keydown", e => { if (e.key === "Enter") login(); });
+$("refresh").onclick = load;
+$("logout").onclick = () => { sessionStorage.clear(); show(false); $("who").textContent = ""; };
+window.addEventListener("resize", () => { if (sessionStorage.getItem("nova.token")) load(); });
+load();
+</script>
+</body>
+</html>
