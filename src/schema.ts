@@ -1,0 +1,60 @@
+import { pgTable, uuid, text, integer, bigint, timestamp, customType, index, uniqueIndex } from "drizzle-orm/pg-core";
+
+/** Raw bytes (the encrypted copies). */
+const bytea = customType<{ data: Buffer; driverData: Buffer | Uint8Array }>({
+  dataType() { return "bytea"; },
+  toDriver(v) { return v; },
+  fromDriver(v) { return Buffer.from(v); },
+});
+
+/** A Nova account (shared by Nova Argent and Nova Tâches). The password itself never reaches the server. */
+export const users = pgTable("users", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  email: text("email").notNull(),
+  passwordHash: text("password_hash").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  lastSeen: timestamp("last_seen", { withTimezone: true }),
+}, (t) => [uniqueIndex("users_email").on(t.email)]);
+
+/** Refresh tokens (stored hashed): one per signed-in PC. */
+export const sessions = pgTable("sessions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("sessions_token").on(t.tokenHash), index("sessions_user").on(t.userId)]);
+
+/** One encrypted copy of an app's data. Only its size, date and number of movements are readable. */
+export const sauvegardes = pgTable("sauvegardes", {
+  id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  app: text("app").notNull(),            // argent | taches
+  kind: text("kind").notNull(),          // jour | manuel | ancienne
+  path: text("path").notNull(),          // <user id>/<app>/<file>
+  size: integer("size").notNull().default(0),
+  nb: integer("nb").notNull().default(0),
+  device: text("device"),
+  data: bytea("data").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("sauvegardes_path").on(t.path), index("sauvegardes_user_app").on(t.userId, t.app, t.updatedAt)]);
+
+/** Every synchronisation (for the dashboard). */
+export const synchros = pgTable("synchros", {
+  id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  app: text("app").notNull(),
+  kind: text("kind"),
+  size: integer("size").notNull().default(0),
+  at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("synchros_at").on(t.at)]);
+
+/** The people who can open the dashboard (separate from the Nova accounts). */
+export const admins = pgTable("admins", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  email: text("email").notNull(),
+  passwordHash: text("password_hash").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  lastLogin: timestamp("last_login", { withTimezone: true }),
+}, (t) => [uniqueIndex("admins_email").on(t.email)]);

@@ -54,19 +54,17 @@
     <div class="grow"></div>
     <span id="who" class="sub"></span>
     <button id="refresh" class="ghost hidden">Actualiser</button>
+    <button id="chpw" class="ghost hidden">Mot de passe</button>
     <button id="logout" class="ghost hidden">Se déconnecter</button>
   </header>
 
   <!-- sign in: the admin's own Nova account -->
   <div id="login" class="card login">
     <h2>Connexion administrateur</h2>
-    <div class="sub">Ton compte Nova (le même e-mail et mot de passe que dans l'application). Ton adresse doit être dans la table « admins ».</div>
+    <div class="sub">Le compte administrateur (au premier démarrage, l'admin par défaut est créé : voir .admin-mot-de-passe.txt sur le serveur).</div>
     <label>Adresse e-mail</label><input id="email" type="email" autocomplete="username">
     <label>Mot de passe</label><input id="pw" type="password" autocomplete="current-password">
-    <details id="cfg"><summary>Adresse du serveur</summary>
-      <label>URL du projet Supabase</label><input id="url" placeholder="https://xxxx.supabase.co">
-      <label>Clé publique (anon)</label><input id="key" placeholder="eyJhbGciOi…">
-    </details>
+
     <div style="margin-top:18px"><button id="go">Se connecter</button></div>
     <div id="err" class="err"></div>
   </div>
@@ -77,6 +75,13 @@
       <div class="card"><h2>Synchronisations par jour</h2><div class="sub">30 derniers jours</div><div class="chart" id="c1"></div></div>
       <div class="card"><h2>Nouveaux comptes par jour</h2><div class="sub">30 derniers jours</div><div class="chart" id="c2"></div></div>
     </div>
+    <div id="pwbox" class="card hidden" style="margin-top:14px;max-width:460px">
+      <h2>Changer mon mot de passe</h2>
+      <label>Nouveau mot de passe (10 caractères au moins)</label><input id="pw1" type="password" autocomplete="new-password">
+      <label>Encore une fois</label><input id="pw2" type="password" autocomplete="new-password">
+      <div style="margin-top:14px"><button id="savepw">Enregistrer</button></div>
+      <div id="pwmsg" class="err"></div>
+    </div>
     <div class="card" style="margin-top:14px">
       <h2>Utilisateurs</h2><div class="sub">Les 50 derniers inscrits. Les données de chacun sont chiffrées : on ne voit ni montants ni tâches.</div>
       <table><thead><tr><th>E-mail</th><th>Inscrit le</th><th>Applications</th><th>Dernière synchro</th><th class="n">Synchros</th></tr></thead><tbody id="users"></tbody></table>
@@ -85,17 +90,8 @@
 </div>
 
 <script>
-// Fill these two lines once (or type them under « Adresse du serveur »): the same values as in NovaCloud.cs.
-const DEFAULT_URL = "";
-const DEFAULT_KEY = "";
-
 const $ = id => document.getElementById(id);
 const fr = new Intl.NumberFormat("fr-FR");
-const store = { get: k => localStorage.getItem("nova." + k), set: (k, v) => localStorage.setItem("nova." + k, v), del: k => localStorage.removeItem("nova." + k) };
-const conf = () => ({ url: ($("url").value || DEFAULT_URL).trim().replace(/\/$/, ""), key: ($("key").value || DEFAULT_KEY).trim() });
-$("url").value = store.get("url") || DEFAULT_URL; $("key").value = store.get("key") || DEFAULT_KEY;
-if (!$("url").value) $("cfg").open = true;
-
 // The password never goes to the server: like the app, we send a value derived from it (PBKDF2-SHA256).
 async function authSecret(email, password) {
   const enc = new TextEncoder();
@@ -104,38 +100,44 @@ async function authSecret(email, password) {
   return btoa(String.fromCharCode(...new Uint8Array(bits)));
 }
 
-async function api(path, body, token) {
-  const c = conf();
-  const r = await fetch(c.url + path, { method: "POST", headers: { apikey: c.key, Authorization: "Bearer " + (token || c.key), "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+async function api(method, path, body, token) {
+  const r = await fetch(path, { method, headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) }, body: body ? JSON.stringify(body) : undefined });
   const t = await r.text();
-  if (!r.ok) {
-    if (/invalid login|invalid_credentials/i.test(t)) throw new Error("E-mail ou mot de passe incorrect.");
-    if (/administrateurs/.test(t)) throw new Error("Ce compte n'est pas administrateur : ajoute son e-mail dans la table « admins ».");
-    throw new Error("Le serveur a refusé (" + r.status + ").");
-  }
-  return t ? JSON.parse(t) : null;
+  const d = t ? JSON.parse(t) : null;
+  if (!r.ok) throw new Error((d && d.message) || ("Le serveur a refusé (" + r.status + ")."));
+  return d;
 }
 
 async function login() {
   $("err").textContent = "";
-  const c = conf();
-  if (!c.url || !c.key) { $("err").textContent = "Écris l'adresse du serveur et sa clé publique."; $("cfg").open = true; return; }
-  store.set("url", c.url); store.set("key", c.key);
   $("go").disabled = true; $("go").textContent = "Connexion…";
   try {
     const email = $("email").value.trim();
-    const s = await api("/auth/v1/token?grant_type=password", { email: email.toLowerCase(), password: await authSecret(email, $("pw").value) });
-    sessionStorage.setItem("nova.token", s.access_token); sessionStorage.setItem("nova.email", email);
+    const s = await api("POST", "/api/admin/connexion", { email: email.toLowerCase(), password: await authSecret(email, $("pw").value) });
+    sessionStorage.setItem("nova.token", s.access_token); sessionStorage.setItem("nova.email", s.email);
+    $("pw").value = "";
     await load();
   } catch (e) { $("err").textContent = e.message; }
   $("go").disabled = false; $("go").textContent = "Se connecter";
+}
+
+async function changePassword() {
+  const a = $("pw1").value, b = $("pw2").value;
+  $("pwmsg").style.color = "";
+  if (a.length < 10) { $("pwmsg").textContent = "10 caractères au moins."; return; }
+  if (a !== b) { $("pwmsg").textContent = "Les deux mots de passe sont différents."; return; }
+  try {
+    await api("POST", "/api/admin/mot-de-passe", { password: await authSecret(sessionStorage.getItem("nova.email"), a) }, sessionStorage.getItem("nova.token"));
+    $("pw1").value = $("pw2").value = "";
+    $("pwmsg").style.color = "#30d158"; $("pwmsg").textContent = "Mot de passe changé. Pense à effacer .admin-mot-de-passe.txt sur le serveur.";
+  } catch (e) { $("pwmsg").textContent = e.message; }
 }
 
 async function load() {
   const token = sessionStorage.getItem("nova.token");
   if (!token) return;
   let d;
-  try { d = await api("/rest/v1/rpc/admin_stats", {}, token); }
+  try { d = await api("GET", "/api/admin/stats", null, token); }
   catch (e) { sessionStorage.removeItem("nova.token"); $("err").textContent = e.message; show(false); return; }
   show(true);
   $("who").textContent = sessionStorage.getItem("nova.email") || "";
@@ -187,11 +189,13 @@ function bars(host, data, color, unit) {
 
 function show(on) {
   $("login").classList.toggle("hidden", on); $("board").classList.toggle("hidden", !on);
-  $("refresh").classList.toggle("hidden", !on); $("logout").classList.toggle("hidden", !on);
+  $("refresh").classList.toggle("hidden", !on); $("logout").classList.toggle("hidden", !on); $("chpw").classList.toggle("hidden", !on);
 }
 $("go").onclick = login;
 $("pw").addEventListener("keydown", e => { if (e.key === "Enter") login(); });
 $("refresh").onclick = load;
+$("chpw").onclick = () => $("pwbox").classList.toggle("hidden");
+$("savepw").onclick = changePassword;
 $("logout").onclick = () => { sessionStorage.clear(); show(false); $("who").textContent = ""; };
 window.addEventListener("resize", () => { if (sessionStorage.getItem("nova.token")) load(); });
 load();

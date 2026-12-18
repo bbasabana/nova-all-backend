@@ -1,0 +1,4 @@
+node_modules
+.env
+.admin-mot-de-passe.txt
+test-data

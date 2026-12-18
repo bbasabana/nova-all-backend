@@ -1,0 +1,33 @@
+{
+  "name": "nova-serveur",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Serveur du compte Nova : comptes, sauvegardes chiffrées, synchronisation et tableau de bord",
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/server.ts",
+    "dev": "tsx watch src/server.ts",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "tsx src/migrate.ts",
+    "db:studio": "drizzle-kit studio",
+    "test": "tsx test/e2e.ts"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.13",
+    "dotenv": "^18.0.10",
+    "drizzle-orm": "^0.45.4",
+    "hono": "^5.0.3",
+    "jose": "^6.3.1",
+    "postgres": "^4.3.0",
+    "tsx": "^4.23.16"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "@types/node": "^26.6.12",
+    "drizzle-kit": "^0.31.11",
+    "typescript": "^7.1.2"
+  }
+}
