@@ -135,6 +135,14 @@ const types = det.journal?.map((j: any) => j.type) ?? [];
 check("admin : fiche d'un compte", r.status === 200 && det.email === "paul@mail.com" && det.recuperation && types.includes("inscription") && types.includes("nouveau mot de passe") && types.includes("code faux") && det.journal.filter((j: any) => j.type !== "code de récupération").every((j: any) => j.pays === "CD"), types.slice(0, 5).join(", "));
 r = await call("GET", "/api/admin/utilisateur?id=" + paul?.id, undefined, pj3.access_token);
 check("un utilisateur n'ouvre pas la fiche", r.status === 401);
+r = await call("GET", "/api/admin/sauvegardes", undefined, ad.access_token);
+const allc = await r.json() as any;
+check("admin : toutes les sauvegardes", r.status === 200 && allc.sauvegardes.length > 0 && allc.sauvegardes.every((c: any) => c.email && c.user_id && !("data" in c)), String(allc.sauvegardes?.length));
+r = await call("GET", "/api/admin/activite", undefined, ad.access_token);
+const act = await r.json() as any;
+check("admin : activité de tous", r.status === 200 && act.activite.some((a: any) => a.type === "inscription") && act.activite.some((a: any) => a.type === "sauvegarde") && act.activite.every((a: any) => a.email));
+r = await call("GET", "/api/admin/sauvegardes", undefined, pj3.access_token);
+check("un utilisateur ne voit pas les sauvegardes des autres", r.status === 401);
 
 // account deletion takes everything with it
 r = await call("POST", "/api/compte/supprimer", {}, j3.access_token);

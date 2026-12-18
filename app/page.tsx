@@ -31,16 +31,35 @@ async function api<T>(method: string, path: string, body?: unknown, token?: stri
 
 const when = (s: string | null) => s ? new Date(s).toLocaleString("fr-FR", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : null;
 
+type Section = "apercu" | "utilisateurs" | "sauvegardes" | "activite";
+const MENU: { id: Section; label: string; icon: "home" | "users" | "cloud" | "pulse" }[] = [
+  { id: "apercu", label: "Vue d'ensemble", icon: "home" },
+  { id: "utilisateurs", label: "Utilisateurs", icon: "users" },
+  { id: "sauvegardes", label: "Sauvegardes", icon: "cloud" },
+  { id: "activite", label: "Activité", icon: "pulse" },
+];
+const INTRO: Record<Section, string> = {
+  apercu: "Comptes Nova Argent et Nova Tâches, sauvegardes et synchronisations. Les données de chacun sont chiffrées : on ne voit ni montants ni tâches.",
+  utilisateurs: "Tous les comptes : d'où ils se connectent, leurs applications et leurs sauvegardes. Clique sur un compte pour tout voir.",
+  sauvegardes: "Toutes les sauvegardes en ligne, de tous les comptes. Le contenu reste chiffré : seuls la date, le PC et la taille sont visibles.",
+  activite: "Ce qui s'est passé dernièrement : inscriptions, connexions, sauvegardes, récupérations, avec le lieu et le PC.",
+};
+
 export default function Admin() {
   const [token, setToken] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [stats, setStats] = useState<Stats | null>(null);
   const [error, setError] = useState("");
   const [showPw, setShowPw] = useState(false);
+  const [section, setSection] = useState<Section>("apercu");
+  const [open, setOpen] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
 
   useEffect(() => {
     setToken(sessionStorage.getItem("nova.token"));
     setEmail(sessionStorage.getItem("nova.email") ?? "");
+    const fromHash = () => { const h = location.hash.slice(1) as Section; if (MENU.some((m) => m.id === h)) setSection(h); };
+    fromHash(); addEventListener("hashchange", fromHash); return () => removeEventListener("hashchange", fromHash);
   }, []);
 
   const load = useCallback(async (t: string) => {
@@ -49,34 +68,51 @@ export default function Admin() {
   }, []);
   useEffect(() => { if (token) load(token); }, [token, load]);
 
+  const go = (s: Section) => { setSection(s); history.replaceState(null, "", "#" + s); scrollTo(0, 0); };
   const signOut = () => { sessionStorage.clear(); setToken(null); setStats(null); };
+  const refresh = () => { if (token) { load(token); setTick((n) => n + 1); } };
 
   if (!token) return <Login onDone={(t, e) => { sessionStorage.setItem("nova.token", t); sessionStorage.setItem("nova.email", e); setEmail(e); setError(""); setToken(t); }} initialError={error} />;
 
+  const counts: Partial<Record<Section, number>> = stats ? { utilisateurs: stats.utilisateurs, sauvegardes: stats.sauvegardes } : {};
+  const title = MENU.find((m) => m.id === section)!.label;
   return (
-    <>
-      <header className="top">
-        <div className="wrap">
-          <div className="brand"><NovaLogo size={30} /> Nova <small>Administration</small></div>
-          <div className="grow" />
-          <span className="sub" style={{ marginRight: 6 }}>{email}</span>
-          <button className="btn btn-ghost" onClick={() => setShowPw(true)}>Mot de passe</button>
-          <button className="btn btn-ghost" onClick={signOut}>Se déconnecter</button>
+    <div className="shell">
+      <aside className="nav">
+        <div className="brand"><NovaLogo size={30} /> Nova <small>Admin</small></div>
+        <nav>
+          {MENU.map((m) => (
+            <button key={m.id} className={section === m.id ? "on" : ""} onClick={() => go(m.id)}>
+              <Icon name={m.icon} color={section === m.id ? "#5b4cf0" : "#5d606b"} /> <span>{m.label}</span>
+              {counts[m.id] != null && <em>{fr.format(counts[m.id]!)}</em>}
+            </button>
+          ))}
+        </nav>
+        <div className="grow" />
+        <div className="nav-foot">
+          <div className="me"><span className="avatar">{email[0]?.toUpperCase() ?? "A"}</span><span className="ellipsis">{email}</span></div>
+          <button onClick={() => setShowPw(true)}><Icon name="key" color="#5d606b" /> <span>Mot de passe</span></button>
+          <button onClick={signOut}><Icon name="logout" color="#5d606b" /> <span>Se déconnecter</span></button>
         </div>
-      </header>
-      <main className="wrap page">
+      </aside>
+      <main className="main">
         <div className="page-head">
           <div>
-            <h1>Vue d&apos;ensemble</h1>
-            <div className="sub">Comptes Nova Argent et Nova Tâches, sauvegardes et synchronisations. Les données de chacun sont chiffrées : on ne voit ni montants ni tâches.</div>
+            <h1>{title}</h1>
+            <div className="sub">{INTRO[section]}</div>
           </div>
           <div className="grow" />
-          <button className="btn btn-ghost" onClick={() => token && load(token)}>Actualiser</button>
+          <button className="btn btn-ghost" onClick={refresh}>Actualiser</button>
         </div>
-        {!stats ? <div className="card empty">Chargement…</div> : <Board s={stats} token={token} />}
+        {!stats ? <div className="card empty">Chargement…</div>
+          : section === "apercu" ? <Overview s={stats} onOpen={setOpen} onAll={() => go("utilisateurs")} />
+          : section === "utilisateurs" ? <Users s={stats} onOpen={setOpen} />
+          : section === "sauvegardes" ? <Backups token={token} tick={tick} onOpen={setOpen} />
+          : <Activity token={token} tick={tick} onOpen={setOpen} />}
       </main>
+      {open && <UserPanel id={open} token={token} onClose={() => setOpen(null)} />}
       {showPw && <PasswordDialog email={email} token={token} onClose={() => setShowPw(false)} />}
-    </>
+    </div>
   );
 }
 
@@ -109,30 +145,51 @@ function Login({ onDone, initialError }: { onDone: (token: string, email: string
   );
 }
 
-function Board({ s, token }: { s: Stats; token: string }) {
-  const [open, setOpen] = useState<string | null>(null);
-  const [q, setQ] = useState("");
-  const needle = q.trim().toLowerCase();
-  const list = s.derniers.filter((u) => !needle || u.email.includes(needle) || country(u.pays).toLowerCase().includes(needle));
-  const mo = s.octets / 1048576;
-  const size = s.octets < 1024 ? `${s.octets} o` : mo < 1 ? `${Math.round(s.octets / 1024)} Ko` : `${mo.toFixed(1)} Mo`;
+function Kpis({ s }: { s: Stats }) {
   const kpis = [
     { icon: "users" as const, color: "#5b4cf0", label: "Utilisateurs", value: s.utilisateurs, note: `+${s.nouveaux_7j} cette semaine · +${s.nouveaux_30j} en 30 jours` },
     { icon: "chart" as const, color: "#18a058", label: "Actifs (7 jours)", value: s.actifs_7j, note: `${s.actifs_jour} aujourd'hui` },
     { icon: "sync" as const, color: "#2f6fed", label: "Synchronisations (7 jours)", value: s.synchros_7j, note: `${s.synchros_jour} aujourd'hui · ${fr.format(s.synchros_total)} en tout` },
-    { icon: "cloud" as const, color: "#e08a00", label: "Sauvegardes en ligne", value: s.sauvegardes, note: `${size} · ${s.anciennes} anciennes reprises` },
+    { icon: "cloud" as const, color: "#e08a00", label: "Sauvegardes en ligne", value: s.sauvegardes, note: `${size(s.octets)} · ${s.anciennes} anciennes reprises` },
   ];
   return (
-    <>
-      <div className="kpis">
-        {kpis.map((k) => (
-          <div key={k.label} className="card kpi">
-            <div className="label"><Icon name={k.icon} color={k.color} /> {k.label}</div>
-            <div className="value">{fr.format(k.value)}</div>
-            <div className="note">{k.note}</div>
-          </div>
-        ))}
+    <div className="kpis">
+      {kpis.map((k) => (
+        <div key={k.label} className="card kpi">
+          <div className="label"><Icon name={k.icon} color={k.color} /> {k.label}</div>
+          <div className="value">{fr.format(k.value)}</div>
+          <div className="note">{k.note}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Countries({ s }: { s: Stats }) {
+  return (
+    <div className="card">
+      <h2>Pays</h2>
+      <div className="sub">D&apos;où viennent les dernières connexions</div>
+      <div className="countries">
+        {s.pays.length === 0 && <div className="empty">Rien pour l&apos;instant.</div>}
+        {s.pays.map((p) => {
+          const pct = s.utilisateurs ? (p.n / s.utilisateurs) * 100 : 0;
+          return (
+            <div key={p.pays ?? "?"} className="country">
+              <div className="country-row"><span>{p.pays ? <>{flag(p.pays)} {country(p.pays)}</> : <span className="muted">Inconnu</span>}</span><b>{fr.format(p.n)}</b></div>
+              <div className="meter"><div style={{ width: `${Math.max(2, pct)}%` }} /></div>
+            </div>
+          );
+        })}
       </div>
+    </div>
+  );
+}
+
+function Overview({ s, onOpen, onAll }: { s: Stats; onOpen: (id: string) => void; onAll: () => void }) {
+  return (
+    <>
+      <Kpis s={s} />
       <div className="grid2">
         <div className="card"><h2>Synchronisations par jour</h2><div className="sub">30 derniers jours</div><Bars data={s.par_jour.map((d) => ({ label: d.jour, v: d.synchros }))} color="#5b4cf0" unit="synchronisations" /></div>
         <div className="card"><h2>Nouveaux comptes par jour</h2><div className="sub">30 derniers jours</div><Bars data={s.par_jour.map((d) => ({ label: d.jour, v: d.inscrits }))} color="#18a058" unit="nouveaux comptes" /></div>
@@ -140,52 +197,137 @@ function Board({ s, token }: { s: Stats; token: string }) {
       <div className="grid-side">
         <div className="card">
           <div className="card-head">
-            <div>
-              <h2>Utilisateurs</h2>
-              <div className="sub">{fr.format(s.utilisateurs)} comptes · Nova Argent : {s.par_app.argent ?? 0} · Nova Tâches : {s.par_app.taches ?? 0} · clique sur un compte pour voir ses sauvegardes</div>
-            </div>
+            <div><h2>Derniers inscrits</h2><div className="sub">Nova Argent : {s.par_app.argent ?? 0} comptes · Nova Tâches : {s.par_app.taches ?? 0} comptes</div></div>
             <div className="grow" />
-            <input className="input search" placeholder="Chercher un e-mail ou un pays" value={q} onChange={(e) => setQ(e.target.value)} />
+            <button className="btn btn-ghost" onClick={onAll}>Tous les utilisateurs</button>
           </div>
-          {list.length === 0 ? <div className="empty">{s.derniers.length === 0 ? "Aucun utilisateur pour l'instant." : "Aucun compte ne correspond."}</div> : (
-            <div style={{ overflowX: "auto" }}>
-              <table className="table">
-                <thead><tr><th>Compte</th><th>Pays</th><th>Inscrit le</th><th>Applications</th><th>Dernière sauvegarde</th><th className="num">Sauvegardes</th></tr></thead>
-                <tbody>
-                  {list.map((u) => (
-                    <tr key={u.id} className="clickable" onClick={() => setOpen(u.id)}>
-                      <td><span className="avatar">{u.email[0]?.toUpperCase()}</span>{u.email}{!u.recuperation && <span className="tag tag-warn" title="Pas de code de récupération">sans code</span>}</td>
-                      <td>{u.pays ? <>{flag(u.pays)} {country(u.pays)}</> : <span className="muted">—</span>}</td>
-                      <td>{when(u.created_at)}</td>
-                      <td>{(u.apps ?? "").split(", ").filter(Boolean).map((a) => <span key={a} className={`tag tag-${a}`}>{a === "argent" ? "Argent" : "Tâches"}</span>)}{!u.apps && <span className="muted">—</span>}</td>
-                      <td>{when(u.derniere) ?? <span className="muted">jamais</span>}</td>
-                      <td className="num">{fr.format(u.synchros)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          <UserTable list={s.derniers.slice(0, 6)} onOpen={onOpen} empty="Aucun utilisateur pour l'instant." />
         </div>
-        <div className="card">
-          <h2>Pays</h2>
-          <div className="sub">D&apos;où viennent les dernières connexions</div>
-          <div className="countries">
-            {s.pays.length === 0 && <div className="empty">Rien pour l&apos;instant.</div>}
-            {s.pays.map((p) => {
-              const pct = s.utilisateurs ? (p.n / s.utilisateurs) * 100 : 0;
-              return (
-                <div key={p.pays ?? "?"} className="country">
-                  <div className="country-row"><span>{p.pays ? <>{flag(p.pays)} {country(p.pays)}</> : <span className="muted">Inconnu</span>}</span><b>{fr.format(p.n)}</b></div>
-                  <div className="meter"><div style={{ width: `${Math.max(2, pct)}%` }} /></div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+        <Countries s={s} />
       </div>
-      {open && <UserPanel id={open} token={token} onClose={() => setOpen(null)} />}
     </>
+  );
+}
+
+function Chips<T extends string>({ value, options, onChange }: { value: T; options: [T, string][]; onChange: (v: T) => void }) {
+  return <div className="chips">{options.map(([v, l]) => <button key={v} className={value === v ? "on" : ""} onClick={() => onChange(v)}>{l}</button>)}</div>;
+}
+
+function Users({ s, onOpen }: { s: Stats; onOpen: (id: string) => void }) {
+  const [q, setQ] = useState("");
+  const [f, setF] = useState<"tous" | "argent" | "taches" | "jamais" | "sans">("tous");
+  const [sort, setSort] = useState<"inscrit" | "activite" | "sauvegardes">("inscrit");
+  const needle = q.trim().toLowerCase();
+  const list = s.derniers
+    .filter((u) => !needle || u.email.includes(needle) || country(u.pays).toLowerCase().includes(needle) || (u.ville ?? "").toLowerCase().includes(needle))
+    .filter((u) => f === "tous" || (f === "jamais" ? !u.derniere : f === "sans" ? !u.recuperation : (u.apps ?? "").includes(f)))
+    .sort((a, b) => sort === "sauvegardes" ? b.synchros - a.synchros : sort === "activite" ? (b.derniere ?? "").localeCompare(a.derniere ?? "") : b.created_at.localeCompare(a.created_at));
+  return (
+    <div className="card">
+      <div className="card-head">
+        <Chips value={f} onChange={setF} options={[["tous", `Tous (${s.derniers.length})`], ["argent", "Nova Argent"], ["taches", "Nova Tâches"], ["jamais", "Jamais sauvegardé"], ["sans", "Sans code"]]} />
+        <div className="grow" />
+        <select className="input select" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}>
+          <option value="inscrit">Plus récents</option><option value="activite">Dernière sauvegarde</option><option value="sauvegardes">Plus de sauvegardes</option>
+        </select>
+        <input className="input search" placeholder="Chercher un e-mail, un pays, une ville" value={q} onChange={(e) => setQ(e.target.value)} />
+      </div>
+      <UserTable list={list} onOpen={onOpen} empty={s.derniers.length === 0 ? "Aucun utilisateur pour l'instant." : "Aucun compte ne correspond."} />
+    </div>
+  );
+}
+
+function UserTable({ list, onOpen, empty }: { list: UserRow[]; onOpen: (id: string) => void; empty: string }) {
+  if (list.length === 0) return <div className="empty">{empty}</div>;
+  return (
+    <div style={{ overflowX: "auto" }}>
+      <table className="table">
+        <thead><tr><th>Compte</th><th>Lieu</th><th>Inscrit le</th><th>Applications</th><th>Dernière sauvegarde</th><th className="num">Sauvegardes</th></tr></thead>
+        <tbody>
+          {list.map((u) => (
+            <tr key={u.id} className="clickable" onClick={() => onOpen(u.id)}>
+              <td><span className="avatar">{u.email[0]?.toUpperCase()}</span>{u.email}{!u.recuperation && <span className="tag tag-warn" title="Pas de code de récupération">sans code</span>}</td>
+              <td>{u.pays ? <>{flag(u.pays)} {u.ville ? `${u.ville}, ` : ""}{country(u.pays)}</> : <span className="muted">—</span>}</td>
+              <td>{when(u.created_at)}</td>
+              <td>{(u.apps ?? "").split(", ").filter(Boolean).map((a) => <span key={a} className={`tag tag-${a}`}>{a === "argent" ? "Argent" : "Tâches"}</span>)}{!u.apps && <span className="muted">—</span>}</td>
+              <td>{when(u.derniere) ?? <span className="muted">jamais</span>}</td>
+              <td className="num">{fr.format(u.synchros)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+type Copy = { path: string; app: string; kind: string; size: number; nb: number; device: string | null; updated_at: string; user_id: string; email: string };
+function Backups({ token, tick, onOpen }: { token: string; tick: number; onOpen: (id: string) => void }) {
+  const [list, setList] = useState<Copy[] | null>(null);
+  const [err, setErr] = useState("");
+  const [q, setQ] = useState("");
+  const [f, setF] = useState<"tous" | "argent" | "taches" | "jour" | "manuel" | "ancienne">("tous");
+  useEffect(() => { api<{ sauvegardes: Copy[] }>("GET", "/api/admin/sauvegardes", undefined, token).then((d) => setList(d.sauvegardes)).catch((e) => setErr((e as Error).message)); }, [token, tick]);
+  if (err) return <div className="card error">{err}</div>;
+  if (!list) return <div className="card empty">Chargement…</div>;
+  const needle = q.trim().toLowerCase();
+  const shown = list.filter((c) => (f === "tous" || c.app === f || c.kind === f) && (!needle || c.email.includes(needle) || (c.device ?? "").toLowerCase().includes(needle)));
+  const total = shown.reduce((n, c) => n + c.size, 0);
+  return (
+    <div className="card">
+      <div className="card-head">
+        <Chips value={f} onChange={setF} options={[["tous", `Toutes (${list.length})`], ["argent", "Nova Argent"], ["taches", "Nova Tâches"], ["jour", "Automatiques"], ["manuel", "Manuelles"], ["ancienne", "Anciennes"]]} />
+        <div className="grow" />
+        <input className="input search" placeholder="Chercher un e-mail ou un PC" value={q} onChange={(e) => setQ(e.target.value)} />
+      </div>
+      <div className="sub" style={{ marginTop: 10 }}>{fr.format(shown.length)} sauvegardes · {size(total)}</div>
+      {shown.length === 0 ? <div className="empty">{list.length === 0 ? "Aucune sauvegarde en ligne pour l'instant." : "Aucune sauvegarde ne correspond."}</div> : (
+        <div style={{ overflowX: "auto" }}>
+          <table className="table">
+            <thead><tr><th>Date</th><th>Compte</th><th>Application</th><th>Type</th><th>PC</th><th className="num">Éléments</th><th className="num">Taille</th></tr></thead>
+            <tbody>{shown.map((c) => (
+              <tr key={c.path} className="clickable" onClick={() => onOpen(c.user_id)}>
+                <td>{when(c.updated_at)}</td>
+                <td><span className="avatar">{c.email[0]?.toUpperCase()}</span>{c.email}</td>
+                <td><span className={`tag tag-${c.app}`}>{c.app === "argent" ? "Argent" : "Tâches"}</span></td>
+                <td>{kinds[c.kind] ?? c.kind}</td>
+                <td>{c.device ?? <span className="muted">—</span>}</td>
+                <td className="num">{fr.format(c.nb)}</td>
+                <td className="num">{size(c.size)}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+type Act = { at: string; type: string; app: string | null; size: number | null; device: string | null; pays: string | null; ville: string | null; user_id: string; email: string };
+function Activity({ token, tick, onOpen }: { token: string; tick: number; onOpen: (id: string) => void }) {
+  const [list, setList] = useState<Act[] | null>(null);
+  const [err, setErr] = useState("");
+  const [f, setF] = useState<"tout" | "inscription" | "connexion" | "sauvegarde" | "securite">("tout");
+  useEffect(() => { api<{ activite: Act[] }>("GET", "/api/admin/activite", undefined, token).then((d) => setList(d.activite)).catch((e) => setErr((e as Error).message)); }, [token, tick]);
+  if (err) return <div className="card error">{err}</div>;
+  if (!list) return <div className="card empty">Chargement…</div>;
+  const security = ["code faux", "code de récupération", "nouveau mot de passe"];
+  const shown = list.filter((a) => f === "tout" || (f === "securite" ? security.includes(a.type) : a.type === f));
+  return (
+    <div className="card">
+      <Chips value={f} onChange={setF} options={[["tout", "Tout"], ["inscription", "Inscriptions"], ["connexion", "Connexions"], ["sauvegarde", "Sauvegardes"], ["securite", "Sécurité"]]} />
+      {shown.length === 0 ? <div className="empty">Rien pour l&apos;instant.</div> : (
+        <ul className="timeline">{shown.map((j, i) => (
+          <li key={i} className="clickable" onClick={() => onOpen(j.user_id)}>
+            <span className={`bullet b-${j.type === "sauvegarde" ? "sync" : j.type === "code faux" ? "bad" : "event"}`} />
+            <div style={{ minWidth: 0 }}>
+              <b>{j.type === "sauvegarde" ? `Sauvegarde ${j.app === "argent" ? "Nova Argent" : "Nova Tâches"}` : j.type[0].toUpperCase() + j.type.slice(1)}</b>
+              <span className="muted"> · {j.email}</span>{j.size != null && <span className="muted"> · {size(j.size)}</span>}
+              <div className="sub">{when(j.at)} · {j.device ?? "PC inconnu"} · {j.pays ? <>{flag(j.pays)} {j.ville ? `${j.ville}, ` : ""}{country(j.pays)}</> : "lieu inconnu"}</div>
+            </div>
+          </li>
+        ))}</ul>
+      )}
+    </div>
   );
 }
 
