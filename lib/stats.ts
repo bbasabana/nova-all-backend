@@ -22,10 +22,10 @@ export async function stats(db: Awaited<ReturnType<typeof getDb>>) {
   ]);
   const [r7, rKo, msgNl] = await Promise.all([
     one(db.select({ n: count() }).from(restaurations).where(gt(restaurations.at, week))),
-    one(db.select({ n: count() }).from(restaurations).where(sql`${restaurations.ok} = 0 and ${restaurations.at} > ${week}`)),
+    one(db.select({ n: count() }).from(restaurations).where(sql`${restaurations.ok} = 0 and ${restaurations.at} > ${week.toISOString()}::timestamptz`)),
     one(db.select({ n: count() }).from(messages).where(sql`${messages.author} = 'user' and ${messages.readAt} is null`)),
   ]);
-  const perApp = await db.select({ app: userApps.app, n: countDistinct(userApps.userId), n7: sql<number>`count(distinct ${userApps.userId}) filter (where ${userApps.lastAt} > ${week})` }).from(userApps).groupBy(userApps.app);
+  const perApp = await db.select({ app: userApps.app, n: countDistinct(userApps.userId), n7: sql<number>`count(distinct ${userApps.userId}) filter (where ${userApps.lastAt} > ${week.toISOString()}::timestamptz)` }).from(userApps).groupBy(userApps.app);
   const perAppCopies = await db.select({ app: sauvegardes.app, n: countDistinct(sauvegardes.userId) }).from(sauvegardes).groupBy(sauvegardes.app);
   const [blocked] = await db.select({ n: count() }).from(users).where(sql`${users.blockedAt} is not null`);
   const versions = await db.select({ app: userApps.app, version: userApps.version, n: count() }).from(userApps).groupBy(userApps.app, userApps.version);
