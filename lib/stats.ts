@@ -2,7 +2,7 @@ import { count, countDistinct, desc, eq, gt, sql, sum } from "drizzle-orm";
 import type { getDb } from "./db";
 import { schema } from "./db";
 
-const { users, sauvegardes, synchros } = schema;
+const { users, sauvegardes, synchros, restaurations, messages } = schema;
 
 /** Everything the dashboard shows. No amount, no task: the data itself is encrypted. */
 export async function stats(db: Awaited<ReturnType<typeof getDb>>) {
@@ -19,6 +19,11 @@ export async function stats(db: Awaited<ReturnType<typeof getDb>>) {
     one(db.select({ n: count() }).from(synchros)),
     one(db.select({ n: count(), octets: sum(sauvegardes.size) }).from(sauvegardes)),
     one(db.select({ n: count() }).from(sauvegardes).where(eq(sauvegardes.kind, "ancienne"))),
+  ]);
+  const [r7, rKo, msgNl] = await Promise.all([
+    one(db.select({ n: count() }).from(restaurations).where(gt(restaurations.at, week))),
+    one(db.select({ n: count() }).from(restaurations).where(sql`${restaurations.ok} = 0 and ${restaurations.at} > ${week}`)),
+    one(db.select({ n: count() }).from(messages).where(sql`${messages.author} = 'user' and ${messages.readAt} is null`)),
   ]);
   const perApp = await db.select({ app: sauvegardes.app, n: countDistinct(sauvegardes.userId) }).from(sauvegardes).groupBy(sauvegardes.app);
   const syncDays = await db.select({ d: sql<string>`to_char(${synchros.at} at time zone 'UTC', 'YYYY-MM-DD')`, n: count() }).from(synchros).where(gt(synchros.at, month)).groupBy(sql`1`);
@@ -41,6 +46,7 @@ export async function stats(db: Awaited<ReturnType<typeof getDb>>) {
     actifs_7j: Number(a7.n), actifs_jour: Number(a1.n),
     synchros_jour: Number(s1.n), synchros_7j: Number(s7.n), synchros_total: Number(sAll.n),
     sauvegardes: Number(b.n), anciennes: Number(old.n), octets: Number(b.octets ?? 0),
+    restaurations_7j: Number(r7.n), restaurations_echouees_7j: Number(rKo.n), support_non_lus: Number(msgNl.n),
     par_app: Object.fromEntries(perApp.map((x) => [x.app, Number(x.n)])),
     par_jour: days,
     pays: countries.map((x) => ({ pays: x.pays, n: Number(x.n) })),

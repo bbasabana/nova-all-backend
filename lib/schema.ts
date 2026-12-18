@@ -23,6 +23,8 @@ export const users = pgTable("users", {
   pinFails: integer("pin_fails").notNull().default(0),
   pinLockedUntil: timestamp("pin_locked_until", { withTimezone: true }),
   passwordChangedAt: timestamp("password_changed_at", { withTimezone: true }),
+  conseilPath: text("conseil_path"),       // a copy the support recommends to restore (shown first in the app)
+  conseilAt: timestamp("conseil_at", { withTimezone: true }),
 }, (t) => [uniqueIndex("users_email").on(t.email)]);
 
 /** Refresh tokens (stored hashed): one per signed-in PC. */
@@ -72,6 +74,35 @@ export const evenements = pgTable("evenements", {
   city: text("city"),
   at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index("evenements_user").on(t.userId, t.at)]);
+
+/** Each restore of an online copy, from any app: which copy, did it work, from where. */
+export const restaurations = pgTable("restaurations", {
+  id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  app: text("app").notNull(),
+  path: text("path"),
+  kind: text("kind"),
+  copyAt: timestamp("copy_at", { withTimezone: true }),
+  ok: integer("ok").notNull().default(1),   // 1 worked, 0 failed
+  error: text("error"),
+  source: text("source"),                    // "manuelle" (chosen by the person) or "synchro" (taken from another PC)
+  device: text("device"),
+  country: text("country"),
+  city: text("city"),
+  at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("restaurations_user").on(t.userId, t.at), index("restaurations_at").on(t.at)]);
+
+/** The support chat: one conversation per account, messages from the person or from us. */
+export const messages = pgTable("messages", {
+  id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  author: text("author").notNull(),          // "user" or "admin"
+  body: text("body").notNull(),
+  app: text("app"),                          // the app it was written from
+  device: text("device"),
+  at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  readAt: timestamp("read_at", { withTimezone: true }),
+}, (t) => [index("messages_user").on(t.userId, t.id), index("messages_at").on(t.at)]);
 
 /** The people who can open the dashboard (separate from the Nova accounts). */
 export const admins = pgTable("admins", {

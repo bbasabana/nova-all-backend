@@ -10,8 +10,11 @@ const { sauvegardes, synchros, users } = schema;
 export const GET = route("user", async (req, { db, who }) => {
   const a = new URL(req.url).searchParams.get("app") ?? "";
   const where = APPS.has(a) ? and(eq(sauvegardes.userId, who.sub), eq(sauvegardes.app, a)) : eq(sauvegardes.userId, who.sub);
-  const l = await db.select(cols).from(sauvegardes).where(where).orderBy(desc(sauvegardes.updatedAt)).limit(1000);
-  return Response.json(l.map(row));
+  const [l, [u]] = await Promise.all([
+    db.select(cols).from(sauvegardes).where(where).orderBy(desc(sauvegardes.updatedAt)).limit(1000),
+    db.select({ conseil: users.conseilPath }).from(users).where(eq(users.id, who.sub)).limit(1),
+  ]);
+  return Response.json(l.map((r) => ({ ...row(r), conseillee: !!u?.conseil && r.path === u.conseil })));
 });
 
 /** Send an encrypted copy (raw bytes); the same path is replaced. */

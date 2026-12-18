@@ -144,6 +144,54 @@ check("admin : activité de tous", r.status === 200 && act.activite.some((a: any
 r = await call("GET", "/api/admin/sauvegardes", undefined, pj3.access_token);
 check("un utilisateur ne voit pas les sauvegardes des autres", r.status === 401);
 
+// Nova Notes copies, restore history, recommended copy
+r = await call("PUT", `/api/sauvegardes?path=${encodeURIComponent(`${uid}/notes/jour-2026-12-18.nova`)}&app=notes&kind=jour&nb=57&device=pc-notes`, undefined, j3.access_token, blob);
+check("Nova Notes : copie acceptée", r.status === 200);
+const tpath = `${uid}/taches/jour-2026-12-18.nova`;
+r = await call("POST", "/api/sauvegardes/restauration", { app: "taches", path: tpath, kind: "jour", copy_at: "2026-12-18T08:00:00Z", ok: false, error: "La copie ne s'ouvre pas", source: "manuelle", device: "pc1" }, j3.access_token);
+check("restauration échouée notée", r.status === 200);
+r = await call("POST", "/api/sauvegardes/restauration", { app: "notes", path: `autre/notes/x.nova`, ok: true }, j3.access_token);
+check("restauration d'une copie d'un autre refusée", r.status === 403);
+r = await call("POST", "/api/admin/conseil", { user_id: uid, path: tpath }, ad.access_token);
+check("admin : conseiller une copie", r.status === 200);
+r = await call("GET", "/api/sauvegardes?app=taches", undefined, j3.access_token);
+check("l'app voit la copie conseillée", (await r.json() as any[]).some((c) => c.path === tpath && c.conseillee));
+r = await call("POST", "/api/admin/conseil", { user_id: uid, path: tpath }, j3.access_token);
+check("un utilisateur ne peut pas conseiller", r.status === 401);
+r = await call("POST", "/api/sauvegardes/restauration", { app: "taches", path: tpath, kind: "jour", ok: true, source: "manuelle", device: "pc1" }, j3.access_token);
+r = await call("GET", "/api/sauvegardes?app=taches", undefined, j3.access_token);
+check("conseil effacé une fois restaurée", !(await r.json() as any[]).some((c) => c.conseillee));
+r = await call("GET", "/api/admin/utilisateur?id=" + uid, undefined, ad.access_token);
+const du = await r.json() as any;
+check("admin : historique des restaurations", du.restaurations?.length === 2 && du.restaurations.some((x: any) => !x.ok && x.erreur) && du.journal.some((j: any) => j.type === "restauration échouée"));
+r = await call("GET", "/api/admin/stats", undefined, ad.access_token);
+const st4 = await r.json() as any;
+check("admin : Nova Notes et restaurations comptées", st4.par_app.notes === 1 && st4.restaurations_7j === 2 && st4.restaurations_echouees_7j === 1);
+
+// support chat
+r = await call("POST", "/api/support", { texte: "Bonjour, ma restauration ne marche pas", app: "taches", device: "pc1" }, j3.access_token);
+const m1 = await r.json() as any;
+check("support : message envoyé", r.status === 200 && m1.de === "moi");
+r = await call("POST", "/api/support", { texte: "   " }, j3.access_token);
+check("support : message vide refusé", r.status === 400);
+r = await call("GET", "/api/admin/support", undefined, ad.access_token);
+const cv = await r.json() as any;
+check("admin : conversation en attente", cv.conversations?.[0]?.user_id === uid && cv.conversations[0].non_lus === 1);
+r = await call("GET", "/api/admin/support?id=" + uid, undefined, ad.access_token);
+check("admin : lire la conversation", (await r.json() as any).messages?.length === 1);
+r = await call("POST", "/api/admin/support", { user_id: uid, texte: "Restaure la copie conseillée en tête de liste." }, ad.access_token);
+check("admin : réponse envoyée", r.status === 200);
+r = await call("GET", "/api/support?depuis=" + m1.id + "&lu=0", undefined, j3.access_token);
+const rep = await r.json() as any;
+check("l'app reçoit la réponse (non lue)", rep.messages?.length === 1 && rep.messages[0].de === "support" && rep.non_lus === 1);
+r = await call("GET", "/api/support", undefined, j3.access_token);
+r = await call("GET", "/api/support?lu=0", undefined, j3.access_token);
+check("réponse marquée lue à l'ouverture du chat", (await r.json() as any).non_lus === 0);
+r = await call("GET", "/api/admin/support", undefined, j3.access_token);
+check("un utilisateur ne voit pas le support des autres", r.status === 401);
+r = await call("GET", "/api/admin/activite", undefined, ad.access_token);
+check("admin : restaurations dans l'activité", (await r.json() as any).activite.some((a: any) => a.type === "restauration échouée" && a.erreur));
+
 // account deletion takes everything with it
 r = await call("POST", "/api/compte/supprimer", {}, j3.access_token);
 r = await call("GET", "/api/admin/stats", undefined, ad.access_token);

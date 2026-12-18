@@ -239,6 +239,9 @@ Dans ces appels, `password` et `pin_secret` sont des **empreintes PBKDF2 calcul�
 | GET | `/api/sauvegardes?app=argent` 🔒 | Mes sauvegardes, sans leur contenu. `app` vaut `argent` ou `taches`. |
 | PUT | `/api/sauvegardes?path=…&app=…&kind=…&nb=…&device=…` 🔒 | Envoie une sauvegarde chiffrée (corps binaire). Une sauvegarde au même `path` est remplacée. `kind` vaut `jour`, `manuel` ou `ancienne`. |
 | GET | `/api/sauvegardes/fichier?path=…` 🔒 | Récupère une sauvegarde (binaire). |
+| POST | `/api/sauvegardes/restauration` 🔒 | `{ app, path, kind, copy_at, ok, error, source, device }` : l'application dit quelle copie elle a restaurée (ou pas). |
+| GET | `/api/support?depuis=…` 🔒 | Ma conversation avec le support (les nouveaux messages seulement avec `depuis`). |
+| POST | `/api/support` 🔒 | `{ texte, app, device }` écrire au support. |
 | POST | `/api/sauvegardes/supprimer` 🔒 | `{ paths: [...] }` |
 
 ### Administration
@@ -252,6 +255,9 @@ Ces appels exigent un jeton administrateur.
 | GET | `/api/admin/utilisateur?id=…` | Fiche d'un compte : sauvegardes et historique |
 | GET | `/api/admin/sauvegardes` | Toutes les sauvegardes de tous les comptes (date, compte, application, PC, taille ; jamais le contenu) |
 | GET | `/api/admin/activite` | Les 300 derniers événements de tous les comptes, avec lieu et PC |
+| GET | `/api/admin/support` | Les conversations du support (non lues d'abord) ; `?id=` une conversation |
+| POST | `/api/admin/support` | `{ user_id, texte }` répondre à quelqu'un |
+| POST | `/api/admin/conseil` | `{ user_id, path }` conseiller une copie à restaurer (`path: null` pour l'enlever) |
 | POST | `/api/admin/mot-de-passe` | Change le mot de passe de l'administrateur |
 
 ### Divers

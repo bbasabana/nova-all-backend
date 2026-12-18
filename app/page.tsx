@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { NovaLogo, Icon } from "./logo";
 
 type Day = { jour: string; synchros: number; inscrits: number };
@@ -8,10 +8,14 @@ type UserRow = { id: string; email: string; created_at: string; derniere: string
 type Stats = {
   utilisateurs: number; nouveaux_7j: number; nouveaux_30j: number; actifs_7j: number; actifs_jour: number;
   synchros_jour: number; synchros_7j: number; synchros_total: number; sauvegardes: number; anciennes: number; octets: number;
+  restaurations_7j: number; restaurations_echouees_7j: number; support_non_lus: number;
   par_app: Record<string, number>; par_jour: Day[]; derniers: UserRow[]; pays: { pays: string | null; n: number }[];
 };
 
 const fr = new Intl.NumberFormat("fr-FR");
+const APP_NAMES: Record<string, string> = { argent: "Argent", taches: "Tâches", notes: "Notes" };
+const appName = (a: string | null) => (a ? APP_NAMES[a] ?? a : "");
+const AppTag = ({ a }: { a: string }) => <span className={`tag tag-${a}`}>{appName(a)}</span>;
 
 /** Like the apps: the password never leaves the browser, only PBKDF2-SHA256(password, "nova.auth|" + email). */
 async function authSecret(email: string, password: string) {
@@ -29,20 +33,24 @@ async function api<T>(method: string, path: string, body?: unknown, token?: stri
   return d as T;
 }
 
+const bulletOf = (t: string) => t === "sauvegarde" ? "sync" : t === "code faux" || t === "restauration échouée" ? "bad" : t === "restauration" ? "restore" : "event";
+const labelOf = (t: string, app: string | null) => t === "sauvegarde" ? `Sauvegarde Nova ${appName(app)}` : t.startsWith("restauration") ? `${t[0].toUpperCase() + t.slice(1)} · Nova ${appName(app)}` : t[0].toUpperCase() + t.slice(1);
 const when = (s: string | null) => s ? new Date(s).toLocaleString("fr-FR", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : null;
 
-type Section = "apercu" | "utilisateurs" | "sauvegardes" | "activite";
-const MENU: { id: Section; label: string; icon: "home" | "users" | "cloud" | "pulse" }[] = [
+type Section = "apercu" | "utilisateurs" | "sauvegardes" | "activite" | "support";
+const MENU: { id: Section; label: string; icon: "home" | "users" | "cloud" | "pulse" | "chat" }[] = [
   { id: "apercu", label: "Vue d'ensemble", icon: "home" },
   { id: "utilisateurs", label: "Utilisateurs", icon: "users" },
   { id: "sauvegardes", label: "Sauvegardes", icon: "cloud" },
   { id: "activite", label: "Activité", icon: "pulse" },
+  { id: "support", label: "Support", icon: "chat" },
 ];
 const INTRO: Record<Section, string> = {
   apercu: "Comptes Nova Argent et Nova Tâches, sauvegardes et synchronisations. Les données de chacun sont chiffrées : on ne voit ni montants ni tâches.",
   utilisateurs: "Tous les comptes : d'où ils se connectent, leurs applications et leurs sauvegardes. Clique sur un compte pour tout voir.",
   sauvegardes: "Toutes les sauvegardes en ligne, de tous les comptes. Le contenu reste chiffré : seuls la date, le PC et la taille sont visibles.",
-  activite: "Ce qui s'est passé dernièrement : inscriptions, connexions, sauvegardes, récupérations, avec le lieu et le PC.",
+  activite: "Ce qui s'est passé dernièrement : inscriptions, connexions, sauvegardes, restaurations, récupérations, avec le lieu et le PC.",
+  support: "Les messages écrits depuis Nova Argent, Nova Tâches et Nova Notes. Réponds ici : la personne le voit dans son application.",
 };
 
 export default function Admin() {
@@ -54,6 +62,7 @@ export default function Admin() {
   const [section, setSection] = useState<Section>("apercu");
   const [open, setOpen] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
+  const [chatWith, setChatWith] = useState<string | null>(null);
 
   useEffect(() => {
     setToken(sessionStorage.getItem("nova.token"));
@@ -74,7 +83,7 @@ export default function Admin() {
 
   if (!token) return <Login onDone={(t, e) => { sessionStorage.setItem("nova.token", t); sessionStorage.setItem("nova.email", e); setEmail(e); setError(""); setToken(t); }} initialError={error} />;
 
-  const counts: Partial<Record<Section, number>> = stats ? { utilisateurs: stats.utilisateurs, sauvegardes: stats.sauvegardes } : {};
+  const counts: Partial<Record<Section, number>> = stats ? { utilisateurs: stats.utilisateurs, sauvegardes: stats.sauvegardes, ...(stats.support_non_lus ? { support: stats.support_non_lus } : {}) } : {};
   const title = MENU.find((m) => m.id === section)!.label;
   return (
     <div className="shell">
@@ -84,7 +93,7 @@ export default function Admin() {
           {MENU.map((m) => (
             <button key={m.id} className={section === m.id ? "on" : ""} onClick={() => go(m.id)}>
               <Icon name={m.icon} color={section === m.id ? "#5b4cf0" : "#5d606b"} /> <span>{m.label}</span>
-              {counts[m.id] != null && <em>{fr.format(counts[m.id]!)}</em>}
+              {counts[m.id] != null && <em className={m.id === "support" ? "hot" : ""}>{fr.format(counts[m.id]!)}</em>}
             </button>
           ))}
         </nav>
@@ -108,9 +117,10 @@ export default function Admin() {
           : section === "apercu" ? <Overview s={stats} onOpen={setOpen} onAll={() => go("utilisateurs")} />
           : section === "utilisateurs" ? <Users s={stats} onOpen={setOpen} />
           : section === "sauvegardes" ? <Backups token={token} tick={tick} onOpen={setOpen} />
-          : <Activity token={token} tick={tick} onOpen={setOpen} />}
+          : section === "activite" ? <Activity token={token} tick={tick} onOpen={setOpen} />
+          : <Support token={token} tick={tick} start={chatWith} onOpen={setOpen} onRead={() => token && load(token)} />}
       </main>
-      {open && <UserPanel id={open} token={token} onClose={() => setOpen(null)} />}
+      {open && <UserPanel id={open} token={token} onClose={() => setOpen(null)} onChat={(id) => { setOpen(null); setChatWith(id); go("support"); }} />}
       {showPw && <PasswordDialog email={email} token={token} onClose={() => setShowPw(false)} />}
     </div>
   );
@@ -151,6 +161,7 @@ function Kpis({ s }: { s: Stats }) {
     { icon: "chart" as const, color: "#18a058", label: "Actifs (7 jours)", value: s.actifs_7j, note: `${s.actifs_jour} aujourd'hui` },
     { icon: "sync" as const, color: "#2f6fed", label: "Synchronisations (7 jours)", value: s.synchros_7j, note: `${s.synchros_jour} aujourd'hui · ${fr.format(s.synchros_total)} en tout` },
     { icon: "cloud" as const, color: "#e08a00", label: "Sauvegardes en ligne", value: s.sauvegardes, note: `${size(s.octets)} · ${s.anciennes} anciennes reprises` },
+    { icon: "restore" as const, color: s.restaurations_echouees_7j ? "#d93a2b" : "#7a5af8", label: "Restaurations (7 jours)", value: s.restaurations_7j, note: s.restaurations_echouees_7j ? `${s.restaurations_echouees_7j} échouée(s) : à regarder` : "Aucune n'a échoué" },
   ];
   return (
     <div className="kpis">
@@ -197,7 +208,7 @@ function Overview({ s, onOpen, onAll }: { s: Stats; onOpen: (id: string) => void
       <div className="grid-side">
         <div className="card">
           <div className="card-head">
-            <div><h2>Derniers inscrits</h2><div className="sub">Nova Argent : {s.par_app.argent ?? 0} comptes · Nova Tâches : {s.par_app.taches ?? 0} comptes</div></div>
+            <div><h2>Derniers inscrits</h2><div className="sub">Nova Argent : {s.par_app.argent ?? 0} · Nova Tâches : {s.par_app.taches ?? 0} · Nova Notes : {s.par_app.notes ?? 0} comptes</div></div>
             <div className="grow" />
             <button className="btn btn-ghost" onClick={onAll}>Tous les utilisateurs</button>
           </div>
@@ -215,7 +226,7 @@ function Chips<T extends string>({ value, options, onChange }: { value: T; optio
 
 function Users({ s, onOpen }: { s: Stats; onOpen: (id: string) => void }) {
   const [q, setQ] = useState("");
-  const [f, setF] = useState<"tous" | "argent" | "taches" | "jamais" | "sans">("tous");
+  const [f, setF] = useState<"tous" | "argent" | "taches" | "notes" | "jamais" | "sans">("tous");
   const [sort, setSort] = useState<"inscrit" | "activite" | "sauvegardes">("inscrit");
   const needle = q.trim().toLowerCase();
   const list = s.derniers
@@ -225,7 +236,7 @@ function Users({ s, onOpen }: { s: Stats; onOpen: (id: string) => void }) {
   return (
     <div className="card">
       <div className="card-head">
-        <Chips value={f} onChange={setF} options={[["tous", `Tous (${s.derniers.length})`], ["argent", "Nova Argent"], ["taches", "Nova Tâches"], ["jamais", "Jamais sauvegardé"], ["sans", "Sans code"]]} />
+        <Chips value={f} onChange={setF} options={[["tous", `Tous (${s.derniers.length})`], ["argent", "Nova Argent"], ["taches", "Nova Tâches"], ["notes", "Nova Notes"], ["jamais", "Jamais sauvegardé"], ["sans", "Sans code"]]} />
         <div className="grow" />
         <select className="input select" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}>
           <option value="inscrit">Plus récents</option><option value="activite">Dernière sauvegarde</option><option value="sauvegardes">Plus de sauvegardes</option>
@@ -249,7 +260,7 @@ function UserTable({ list, onOpen, empty }: { list: UserRow[]; onOpen: (id: stri
               <td><span className="avatar">{u.email[0]?.toUpperCase()}</span>{u.email}{!u.recuperation && <span className="tag tag-warn" title="Pas de code de récupération">sans code</span>}</td>
               <td>{u.pays ? <>{flag(u.pays)} {u.ville ? `${u.ville}, ` : ""}{country(u.pays)}</> : <span className="muted">—</span>}</td>
               <td>{when(u.created_at)}</td>
-              <td>{(u.apps ?? "").split(", ").filter(Boolean).map((a) => <span key={a} className={`tag tag-${a}`}>{a === "argent" ? "Argent" : "Tâches"}</span>)}{!u.apps && <span className="muted">—</span>}</td>
+              <td>{(u.apps ?? "").split(", ").filter(Boolean).map((a) => <AppTag key={a} a={a} />)}{!u.apps && <span className="muted">—</span>}</td>
               <td>{when(u.derniere) ?? <span className="muted">jamais</span>}</td>
               <td className="num">{fr.format(u.synchros)}</td>
             </tr>
@@ -265,7 +276,7 @@ function Backups({ token, tick, onOpen }: { token: string; tick: number; onOpen:
   const [list, setList] = useState<Copy[] | null>(null);
   const [err, setErr] = useState("");
   const [q, setQ] = useState("");
-  const [f, setF] = useState<"tous" | "argent" | "taches" | "jour" | "manuel" | "ancienne">("tous");
+  const [f, setF] = useState<"tous" | "argent" | "taches" | "notes" | "jour" | "manuel" | "ancienne">("tous");
   useEffect(() => { api<{ sauvegardes: Copy[] }>("GET", "/api/admin/sauvegardes", undefined, token).then((d) => setList(d.sauvegardes)).catch((e) => setErr((e as Error).message)); }, [token, tick]);
   if (err) return <div className="card error">{err}</div>;
   if (!list) return <div className="card empty">Chargement…</div>;
@@ -275,7 +286,7 @@ function Backups({ token, tick, onOpen }: { token: string; tick: number; onOpen:
   return (
     <div className="card">
       <div className="card-head">
-        <Chips value={f} onChange={setF} options={[["tous", `Toutes (${list.length})`], ["argent", "Nova Argent"], ["taches", "Nova Tâches"], ["jour", "Automatiques"], ["manuel", "Manuelles"], ["ancienne", "Anciennes"]]} />
+        <Chips value={f} onChange={setF} options={[["tous", `Toutes (${list.length})`], ["argent", "Nova Argent"], ["taches", "Nova Tâches"], ["notes", "Nova Notes"], ["jour", "Automatiques"], ["manuel", "Manuelles"], ["ancienne", "Anciennes"]]} />
         <div className="grow" />
         <input className="input search" placeholder="Chercher un e-mail ou un PC" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
@@ -288,7 +299,7 @@ function Backups({ token, tick, onOpen }: { token: string; tick: number; onOpen:
               <tr key={c.path} className="clickable" onClick={() => onOpen(c.user_id)}>
                 <td>{when(c.updated_at)}</td>
                 <td><span className="avatar">{c.email[0]?.toUpperCase()}</span>{c.email}</td>
-                <td><span className={`tag tag-${c.app}`}>{c.app === "argent" ? "Argent" : "Tâches"}</span></td>
+                <td><AppTag a={c.app} /></td>
                 <td>{kinds[c.kind] ?? c.kind}</td>
                 <td>{c.device ?? <span className="muted">—</span>}</td>
                 <td className="num">{fr.format(c.nb)}</td>
@@ -302,26 +313,27 @@ function Backups({ token, tick, onOpen }: { token: string; tick: number; onOpen:
   );
 }
 
-type Act = { at: string; type: string; app: string | null; size: number | null; device: string | null; pays: string | null; ville: string | null; user_id: string; email: string };
+type Act = { at: string; type: string; app: string | null; size: number | null; device: string | null; pays: string | null; ville: string | null; user_id: string; email: string; erreur?: string | null };
 function Activity({ token, tick, onOpen }: { token: string; tick: number; onOpen: (id: string) => void }) {
   const [list, setList] = useState<Act[] | null>(null);
   const [err, setErr] = useState("");
-  const [f, setF] = useState<"tout" | "inscription" | "connexion" | "sauvegarde" | "securite">("tout");
+  const [f, setF] = useState<"tout" | "inscription" | "connexion" | "sauvegarde" | "restauration" | "securite">("tout");
   useEffect(() => { api<{ activite: Act[] }>("GET", "/api/admin/activite", undefined, token).then((d) => setList(d.activite)).catch((e) => setErr((e as Error).message)); }, [token, tick]);
   if (err) return <div className="card error">{err}</div>;
   if (!list) return <div className="card empty">Chargement…</div>;
   const security = ["code faux", "code de récupération", "nouveau mot de passe"];
-  const shown = list.filter((a) => f === "tout" || (f === "securite" ? security.includes(a.type) : a.type === f));
+  const shown = list.filter((a) => f === "tout" || (f === "securite" ? security.includes(a.type) : f === "restauration" ? a.type.startsWith("restauration") : a.type === f));
   return (
     <div className="card">
-      <Chips value={f} onChange={setF} options={[["tout", "Tout"], ["inscription", "Inscriptions"], ["connexion", "Connexions"], ["sauvegarde", "Sauvegardes"], ["securite", "Sécurité"]]} />
+      <Chips value={f} onChange={setF} options={[["tout", "Tout"], ["inscription", "Inscriptions"], ["connexion", "Connexions"], ["sauvegarde", "Sauvegardes"], ["restauration", "Restaurations"], ["securite", "Sécurité"]]} />
       {shown.length === 0 ? <div className="empty">Rien pour l&apos;instant.</div> : (
         <ul className="timeline">{shown.map((j, i) => (
           <li key={i} className="clickable" onClick={() => onOpen(j.user_id)}>
-            <span className={`bullet b-${j.type === "sauvegarde" ? "sync" : j.type === "code faux" ? "bad" : "event"}`} />
+            <span className={`bullet b-${bulletOf(j.type)}`} />
             <div style={{ minWidth: 0 }}>
-              <b>{j.type === "sauvegarde" ? `Sauvegarde ${j.app === "argent" ? "Nova Argent" : "Nova Tâches"}` : j.type[0].toUpperCase() + j.type.slice(1)}</b>
+              <b>{labelOf(j.type, j.app)}</b>
               <span className="muted"> · {j.email}</span>{j.size != null && <span className="muted"> · {size(j.size)}</span>}
+              {j.erreur && <div className="err-line">{j.erreur}</div>}
               <div className="sub">{when(j.at)} · {j.device ?? "PC inconnu"} · {j.pays ? <>{flag(j.pays)} {j.ville ? `${j.ville}, ` : ""}{country(j.pays)}</> : "lieu inconnu"}</div>
             </div>
           </li>
@@ -336,22 +348,32 @@ function country(code: string | null) { if (!code) return ""; try { return regio
 function flag(code: string) { return code.length === 2 ? String.fromCodePoint(...[...code.toUpperCase()].map((c) => 0x1f1a5 + c.charCodeAt(0))) : ""; }
 function size(o: number | null) { if (o == null) return ""; return o < 1024 ? `${o} o` : o < 1048576 ? `${Math.round(o / 1024)} Ko` : `${(o / 1048576).toFixed(1)} Mo`; }
 
+type Restore = { at: string; app: string; path: string | null; kind: string | null; copie_du: string | null; ok: boolean; erreur: string | null; source: string; device: string | null; pays: string | null; ville: string | null };
 type Detail = {
   id: string; email: string; created_at: string; last_seen: string | null; pays: string | null; ville: string | null;
-  recuperation: boolean; mot_de_passe_change: string | null; connexions: number;
-  sauvegardes: { path: string; app: string; kind: string; size: number; nb: number; device: string | null; updated_at: string }[];
+  recuperation: boolean; mot_de_passe_change: string | null; connexions: number; messages: number; messages_non_lus: number;
+  sauvegardes: { path: string; app: string; kind: string; size: number; nb: number; device: string | null; updated_at: string; conseillee: boolean }[];
+  restaurations: Restore[];
   journal: { at: string; type: string; app: string | null; kind: string | null; size: number | null; device: string | null; pays: string | null; ville: string | null }[];
 };
 const kinds: Record<string, string> = { jour: "Automatique", manuel: "Manuelle", ancienne: "Ancienne (reprise)" };
 
-/** A side panel: one account, its copies and its history (when, where, which PC). */
-function UserPanel({ id, token, onClose }: { id: string; token: string; onClose: () => void }) {
+/** A side panel: one account, its copies, its restores and its history (when, where, which PC). From here: recommend a copy, or write to the person. */
+function UserPanel({ id, token, onClose, onChat }: { id: string; token: string; onClose: () => void; onChat: (id: string) => void }) {
   const [d, setD] = useState<Detail | null>(null);
   const [err, setErr] = useState("");
-  const [tab, setTab] = useState<"copies" | "journal">("copies");
-  useEffect(() => { api<Detail>("GET", "/api/admin/utilisateur?id=" + id, undefined, token).then(setD).catch((e) => setErr((e as Error).message)); }, [id, token]);
+  const [tab, setTab] = useState<"copies" | "restaurations" | "journal">("copies");
+  const [busy, setBusy] = useState("");
+  const reload = useCallback(() => { api<Detail>("GET", "/api/admin/utilisateur?id=" + id, undefined, token).then(setD).catch((e) => setErr((e as Error).message)); }, [id, token]);
+  useEffect(reload, [reload]);
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; addEventListener("keydown", k); return () => removeEventListener("keydown", k); }, [onClose]);
   const where = (p: string | null, v: string | null) => p ? <>{flag(p)} {v ? `${v}, ` : ""}{country(p)}</> : <span className="muted">lieu inconnu</span>;
+  const advise = async (path: string | null) => {
+    setBusy(path ?? "-");
+    try { await api("POST", "/api/admin/conseil", { user_id: id, path }, token); reload(); } catch (e) { setErr((e as Error).message); }
+    setBusy("");
+  };
+  const failed = d ? d.restaurations.filter((r) => !r.ok).length : 0;
   return (
     <div className="overlay side" onClick={onClose}>
       <aside className="panel" onClick={(e) => e.stopPropagation()}>
@@ -362,6 +384,7 @@ function UserPanel({ id, token, onClose }: { id: string; token: string; onClose:
             {d && <div className="sub">Inscrit le {when(d.created_at)} · {where(d.pays, d.ville)}</div>}
           </div>
           <div className="grow" />
+          {d && <button className="btn btn-nova" onClick={() => onChat(id)}><Icon name="chat" color="#fff" /> Écrire{d.messages_non_lus ? ` (${d.messages_non_lus})` : ""}</button>}
           <button className="btn btn-ghost icon" onClick={onClose} aria-label="Fermer">✕</button>
         </div>
         {err && <div className="error">{err}</div>}
@@ -370,30 +393,54 @@ function UserPanel({ id, token, onClose }: { id: string; token: string; onClose:
             <div className="facts">
               <div><span>Dernière activité</span><b>{when(d.last_seen) ?? "—"}</b></div>
               <div><span>Sauvegardes en ligne</span><b>{fr.format(d.sauvegardes.length)}</b></div>
-              <div><span>PC connectés</span><b>{fr.format(d.connexions)}</b></div>
+              <div><span>Restaurations</span><b className={failed ? "warn" : ""}>{fr.format(d.restaurations.length)}{failed ? ` · ${failed} échouée(s)` : ""}</b></div>
               <div><span>Récupération par code</span><b className={d.recuperation ? "ok" : "warn"}>{d.recuperation ? "Oui" : "Non"}</b></div>
             </div>
             {d.mot_de_passe_change && <div className="sub" style={{ marginTop: 10 }}>Mot de passe changé avec le code le {when(d.mot_de_passe_change)}.</div>}
             <div className="tabs">
               <button className={tab === "copies" ? "on" : ""} onClick={() => setTab("copies")}>Sauvegardes ({d.sauvegardes.length})</button>
+              <button className={tab === "restaurations" ? "on" : ""} onClick={() => setTab("restaurations")}>Restaurations ({d.restaurations.length})</button>
               <button className={tab === "journal" ? "on" : ""} onClick={() => setTab("journal")}>Historique ({d.journal.length})</button>
             </div>
             {tab === "copies" ? (
               d.sauvegardes.length === 0 ? <div className="empty">Aucune sauvegarde en ligne.</div> : (
-                <table className="table compact">
-                  <thead><tr><th>Date</th><th>Application</th><th>Type</th><th>PC</th><th className="num">Éléments</th><th className="num">Taille</th></tr></thead>
-                  <tbody>{d.sauvegardes.map((c) => (
-                    <tr key={c.path}><td>{when(c.updated_at)}</td><td><span className={`tag tag-${c.app}`}>{c.app === "argent" ? "Argent" : "Tâches"}</span></td><td>{kinds[c.kind] ?? c.kind}</td><td>{c.device ?? <span className="muted">—</span>}</td><td className="num">{fr.format(c.nb)}</td><td className="num">{size(c.size)}</td></tr>
-                  ))}</tbody>
-                </table>
+                <>
+                  <div className="sub" style={{ marginTop: 12 }}>« Conseiller » met une copie en tête de sa liste, marquée « Conseillée par le support » : pratique pour l&apos;aider à restaurer la bonne.</div>
+                  <table className="table compact">
+                    <thead><tr><th>Date</th><th>Application</th><th>Type</th><th>PC</th><th className="num">Éléments</th><th className="num">Taille</th><th /></tr></thead>
+                    <tbody>{d.sauvegardes.map((c) => (
+                      <tr key={c.path} className={c.conseillee ? "advised" : ""}>
+                        <td>{when(c.updated_at)}</td><td><AppTag a={c.app} /></td><td>{kinds[c.kind] ?? c.kind}</td><td>{c.device ?? <span className="muted">—</span>}</td><td className="num">{fr.format(c.nb)}</td><td className="num">{size(c.size)}</td>
+                        <td className="num">{c.conseillee
+                          ? <button className="mini on" disabled={!!busy} onClick={() => advise(null)}>Conseillée ✓</button>
+                          : <button className="mini" disabled={!!busy} onClick={() => advise(c.path)}>{busy === c.path ? "…" : "Conseiller"}</button>}</td>
+                      </tr>
+                    ))}</tbody>
+                  </table>
+                </>
+              )
+            ) : tab === "restaurations" ? (
+              d.restaurations.length === 0 ? <div className="empty">Aucune restauration pour l&apos;instant.</div> : (
+                <ul className="timeline">{d.restaurations.map((r, i) => (
+                  <li key={i}>
+                    <span className={`bullet b-${r.ok ? "restore" : "bad"}`} />
+                    <div style={{ minWidth: 0 }}>
+                      <b>{r.ok ? "Restaurée" : "Échec"} · Nova {appName(r.app)}</b>
+                      <span className="muted"> · {r.source === "synchro" ? "reprise d'un autre PC" : "choisie par la personne"}</span>
+                      <div className="sub">Copie {r.kind ? (kinds[r.kind] ?? r.kind).toLowerCase() : ""}{r.copie_du ? ` du ${when(r.copie_du)}` : ""}</div>
+                      {r.erreur && <div className="err-line">{r.erreur}</div>}
+                      <div className="sub">{when(r.at)} · {r.device ?? "PC inconnu"} · {where(r.pays, r.ville)}</div>
+                    </div>
+                  </li>
+                ))}</ul>
               )
             ) : (
               d.journal.length === 0 ? <div className="empty">Rien pour l&apos;instant.</div> : (
                 <ul className="timeline">{d.journal.map((j, i) => (
                   <li key={i}>
-                    <span className={`bullet b-${j.type === "sauvegarde" ? "sync" : j.type === "code faux" ? "bad" : "event"}`} />
+                    <span className={`bullet b-${bulletOf(j.type)}`} />
                     <div>
-                      <b>{j.type === "sauvegarde" ? `Sauvegarde ${j.app === "argent" ? "Nova Argent" : "Nova Tâches"}` : j.type[0].toUpperCase() + j.type.slice(1)}</b>
+                      <b>{labelOf(j.type, j.app)}</b>
                       {j.size != null && <span className="muted"> · {size(j.size)}</span>}
                       <div className="sub">{when(j.at)} · {j.device ?? "PC inconnu"} · {where(j.pays, j.ville)}</div>
                     </div>
@@ -407,6 +454,83 @@ function UserPanel({ id, token, onClose }: { id: string; token: string; onClose:
     </div>
   );
 }
+
+type Conv = { user_id: string; email: string; dernier: string; total: number; non_lus: number; apercu: string; de: string };
+type Msg = { id: number; de: string; texte: string; app: string | null; device?: string | null; at: string; lu: boolean };
+/** The support: the conversations on the left (waiting ones first), the chat on the right. Refreshed every 5 seconds. */
+function Support({ token, tick, start, onOpen, onRead }: { token: string; tick: number; start: string | null; onOpen: (id: string) => void; onRead: () => void }) {
+  const [convs, setConvs] = useState<Conv[] | null>(null);
+  const [cur, setCur] = useState<string | null>(start);
+  const [chat, setChat] = useState<{ email: string; messages: Msg[] } | null>(null);
+  const [text, setText] = useState("");
+  const [err, setErr] = useState("");
+  const [sending, setSending] = useState(false);
+  const end = useRef<HTMLDivElement>(null);
+  const loadConvs = useCallback(() => api<{ conversations: Conv[] }>("GET", "/api/admin/support", undefined, token).then((d) => setConvs(d.conversations)).catch((e) => setErr((e as Error).message)), [token]);
+  const loadChat = useCallback((id: string) => api<{ email: string; messages: Msg[] }>("GET", "/api/admin/support?id=" + id, undefined, token).then((d) => { setChat((old) => (old && old.messages.length === d.messages.length && old.email === d.email ? old : d)); onRead(); }).catch((e) => setErr((e as Error).message)), [token, onRead]);
+  useEffect(() => { loadConvs(); }, [loadConvs, tick]);
+  useEffect(() => { if (start) setCur(start); }, [start]);
+  useEffect(() => { setChat(null); if (cur) loadChat(cur); }, [cur, loadChat]);
+  useEffect(() => { const i = setInterval(() => { loadConvs(); if (cur) loadChat(cur); }, 5000); return () => clearInterval(i); }, [cur, loadConvs, loadChat]);
+  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [chat]);
+  const send = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cur || !text.trim()) return;
+    setSending(true);
+    try { await api("POST", "/api/admin/support", { user_id: cur, texte: text }, token); setText(""); await loadChat(cur); loadConvs(); }
+    catch (er) { setErr((er as Error).message); }
+    setSending(false);
+  };
+  const list = convs ?? [];
+  const curConv = list.find((c) => c.user_id === cur);
+  return (
+    <div className="support">
+      <div className="card conv-list">
+        <h2>Conversations</h2>
+        {convs === null ? <div className="empty">Chargement…</div> : list.length === 0 && !cur ? <div className="empty">Aucun message pour l&apos;instant. Ils arrivent ici quand quelqu&apos;un clique sur « Aide » dans une application.</div> : (
+          <div className="convs">{list.map((c) => (
+            <button key={c.user_id} className={`conv ${c.user_id === cur ? "on" : ""}`} onClick={() => setCur(c.user_id)}>
+              <span className="avatar">{c.email[0]?.toUpperCase()}</span>
+              <span className="conv-body">
+                <span className="conv-top"><b className="ellipsis">{c.email}</b><small>{shortWhen(c.dernier)}</small></span>
+                <span className="conv-prev ellipsis">{c.de === "admin" ? "Toi : " : ""}{c.apercu}</span>
+              </span>
+              {c.non_lus > 0 && <em>{c.non_lus}</em>}
+            </button>
+          ))}</div>
+        )}
+      </div>
+      <div className="card chat">
+        {!cur ? <div className="empty">Choisis une conversation.</div> : (
+          <>
+            <div className="chat-head">
+              <span className="avatar">{(chat?.email ?? curConv?.email ?? "?")[0]?.toUpperCase()}</span>
+              <div style={{ minWidth: 0 }}><b className="ellipsis">{chat?.email ?? curConv?.email ?? "…"}</b><div className="sub">Les données de la personne restent chiffrées : demande-lui ce qu&apos;elle voit, jamais son mot de passe.</div></div>
+              <div className="grow" />
+              <button className="btn btn-ghost" onClick={() => onOpen(cur)}>Voir le compte</button>
+            </div>
+            <div className="msgs">
+              {!chat ? <div className="empty">Chargement…</div> : chat.messages.length === 0 ? <div className="empty">Pas encore de message. Écris le premier : la personne le verra dans son application.</div> : chat.messages.map((m) => (
+                <div key={m.id} className={`msg ${m.de === "admin" ? "me" : "them"}`}>
+                  <div className="bubble">{m.texte}</div>
+                  <div className="meta">{shortWhen(m.at)}{m.app ? ` · Nova ${appName(m.app)}` : ""}{m.de === "admin" ? (m.lu ? " · lu" : " · envoyé") : ""}</div>
+                </div>
+              ))}
+              <div ref={end} />
+            </div>
+            <form className="composer" onSubmit={send}>
+              <textarea className="input" rows={2} placeholder="Ta réponse…  (Entrée pour envoyer, Maj+Entrée pour aller à la ligne)" value={text} onChange={(e) => setText(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); (e.currentTarget.form as HTMLFormElement).requestSubmit(); } }} />
+              <button className="btn btn-nova" disabled={sending || !text.trim()}>{sending ? "Envoi…" : "Envoyer"}</button>
+            </form>
+          </>
+        )}
+        {err && <div className="error">{err}</div>}
+      </div>
+    </div>
+  );
+}
+const shortWhen = (s: string) => { const d = new Date(s); const today = new Date().toDateString() === d.toDateString(); return today ? d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : d.toLocaleDateString("fr-FR", { day: "numeric", month: "short" }) + " " + d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }); };
 
 /** Thin bars with a rounded top, a light grid, and a tooltip on hover. */
 function Bars({ data, color, unit }: { data: { label: string; v: number }[]; color: string; unit: string }) {

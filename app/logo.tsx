@@ -16,7 +16,7 @@ export function NovaLogo({ size = 34 }: { size?: number }) {
   );
 }
 
-export function Icon({ name, color }: { name: "lock" | "sync" | "chart" | "users" | "cloud" | "file" | "home" | "pulse" | "logout" | "key"; color: string }) {
+export function Icon({ name, color }: { name: "lock" | "sync" | "chart" | "users" | "cloud" | "file" | "home" | "pulse" | "logout" | "key" | "chat" | "restore"; color: string }) {
   const p: Record<string, string> = {
     lock: "M7 11V8a5 5 0 0 1 10 0v3 M5.5 11h13a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19.5v-7A1.5 1.5 0 0 1 5.5 11z M12 15v2.5",
     sync: "M4.5 10a7.5 7.5 0 0 1 13.4-3.2 M19 4v4h-4 M19.5 14a7.5 7.5 0 0 1-13.4 3.2 M5 20v-4h4",
@@ -26,6 +26,8 @@ export function Icon({ name, color }: { name: "lock" | "sync" | "chart" | "users
     file: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z M14 3v5h5 M9 13h6 M9 17h4",
     home: "M4 10.5 12 4l8 6.5V19a1.5 1.5 0 0 1-1.5 1.5H15v-6H9v6H5.5A1.5 1.5 0 0 1 4 19z",
     pulse: "M3 12h4l2.5-6 5 12 2.5-6h4",
+    chat: "M5 5h14a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 17h-8l-4.5 3.5V17H5a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 5 5z M8 10h8 M8 13h5",
+    restore: "M4.5 12a7.5 7.5 0 1 0 2.2-5.3 M4 4v4h4 M12 8v4l3 2",
     logout: "M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3 M10 16l-4-4 4-4 M6 12h10",
     key: "M14.5 9.5a4 4 0 1 1-1.2-2.8 M13.3 6.7 20 13.4 M17.5 11l-2 2 M20 13.5l-1.5 1.5",
   };
