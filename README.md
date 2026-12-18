@@ -250,6 +250,8 @@ Ces appels exigent un jeton administrateur.
 | POST | `/api/admin/connexion` | `{ email, password }` donne un jeton admin |
 | GET | `/api/admin/stats` | Chiffres, graphiques sur 30 jours, utilisateurs, pays |
 | GET | `/api/admin/utilisateur?id=…` | Fiche d'un compte : sauvegardes et historique |
+| GET | `/api/admin/sauvegardes` | Toutes les sauvegardes de tous les comptes (date, compte, application, PC, taille ; jamais le contenu) |
+| GET | `/api/admin/activite` | Les 300 derniers événements de tous les comptes, avec lieu et PC |
 | POST | `/api/admin/mot-de-passe` | Change le mot de passe de l'administrateur |
 
 ### Divers
