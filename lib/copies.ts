@@ -1,6 +1,6 @@
 import { schema } from "./db";
 
-export const APPS = new Set(["argent", "taches", "notes"]);
+export const APPS = new Set(["argent", "taches", "notes", "auth"]);
 export const KINDS = new Set(["jour", "manuel", "ancienne"]);
 const s = schema.sauvegardes;
 export const cols = { path: s.path, app: s.app, kind: s.kind, size: s.size, nb: s.nb, device: s.device, createdAt: s.createdAt, updatedAt: s.updatedAt };

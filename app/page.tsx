@@ -13,7 +13,7 @@ type Stats = {
 };
 
 const fr = new Intl.NumberFormat("fr-FR");
-const APP_NAMES: Record<string, string> = { argent: "Argent", taches: "Tâches", notes: "Notes" };
+const APP_NAMES: Record<string, string> = { argent: "Argent", taches: "Tâches", notes: "Notes", auth: "Authentificateur" };
 const appName = (a: string | null) => (a ? APP_NAMES[a] ?? a : "");
 const AppTag = ({ a }: { a: string }) => <span className={`tag tag-${a}`}>{appName(a)}</span>;
 
@@ -50,7 +50,7 @@ const INTRO: Record<Section, string> = {
   utilisateurs: "Tous les comptes : d'où ils se connectent, leurs applications et leurs sauvegardes. Clique sur un compte pour tout voir.",
   sauvegardes: "Toutes les sauvegardes en ligne, de tous les comptes. Le contenu reste chiffré : seuls la date, le PC et la taille sont visibles.",
   activite: "Ce qui s'est passé dernièrement : inscriptions, connexions, sauvegardes, restaurations, récupérations, avec le lieu et le PC.",
-  support: "Les messages écrits depuis Nova Argent, Nova Tâches et Nova Notes. Réponds ici : la personne le voit dans son application.",
+  support: "Les messages écrits depuis Nova Argent, Nova Tâches, Nova Notes et Nova Authentificateur. Réponds ici : la personne le voit dans son application.",
 };
 
 export default function Admin() {
@@ -208,7 +208,7 @@ function Overview({ s, onOpen, onAll }: { s: Stats; onOpen: (id: string) => void
       <div className="grid-side">
         <div className="card">
           <div className="card-head">
-            <div><h2>Derniers inscrits</h2><div className="sub">Nova Argent : {s.par_app.argent ?? 0} · Nova Tâches : {s.par_app.taches ?? 0} · Nova Notes : {s.par_app.notes ?? 0} comptes</div></div>
+            <div><h2>Derniers inscrits</h2><div className="sub">Nova Argent : {s.par_app.argent ?? 0} · Nova Tâches : {s.par_app.taches ?? 0} · Nova Notes : {s.par_app.notes ?? 0} · Authentificateur : {s.par_app.auth ?? 0} comptes</div></div>
             <div className="grow" />
             <button className="btn btn-ghost" onClick={onAll}>Tous les utilisateurs</button>
           </div>
@@ -226,7 +226,7 @@ function Chips<T extends string>({ value, options, onChange }: { value: T; optio
 
 function Users({ s, onOpen }: { s: Stats; onOpen: (id: string) => void }) {
   const [q, setQ] = useState("");
-  const [f, setF] = useState<"tous" | "argent" | "taches" | "notes" | "jamais" | "sans">("tous");
+  const [f, setF] = useState<"tous" | "argent" | "taches" | "notes" | "auth" | "jamais" | "sans">("tous");
   const [sort, setSort] = useState<"inscrit" | "activite" | "sauvegardes">("inscrit");
   const needle = q.trim().toLowerCase();
   const list = s.derniers
@@ -236,7 +236,7 @@ function Users({ s, onOpen }: { s: Stats; onOpen: (id: string) => void }) {
   return (
     <div className="card">
       <div className="card-head">
-        <Chips value={f} onChange={setF} options={[["tous", `Tous (${s.derniers.length})`], ["argent", "Nova Argent"], ["taches", "Nova Tâches"], ["notes", "Nova Notes"], ["jamais", "Jamais sauvegardé"], ["sans", "Sans code"]]} />
+        <Chips value={f} onChange={setF} options={[["tous", `Tous (${s.derniers.length})`], ["argent", "Nova Argent"], ["taches", "Nova Tâches"], ["notes", "Nova Notes"], ["auth", "Authentificateur"], ["jamais", "Jamais sauvegardé"], ["sans", "Sans code"]]} />
         <div className="grow" />
         <select className="input select" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}>
           <option value="inscrit">Plus récents</option><option value="activite">Dernière sauvegarde</option><option value="sauvegardes">Plus de sauvegardes</option>
@@ -276,7 +276,7 @@ function Backups({ token, tick, onOpen }: { token: string; tick: number; onOpen:
   const [list, setList] = useState<Copy[] | null>(null);
   const [err, setErr] = useState("");
   const [q, setQ] = useState("");
-  const [f, setF] = useState<"tous" | "argent" | "taches" | "notes" | "jour" | "manuel" | "ancienne">("tous");
+  const [f, setF] = useState<"tous" | "argent" | "taches" | "notes" | "auth" | "jour" | "manuel" | "ancienne">("tous");
   useEffect(() => { api<{ sauvegardes: Copy[] }>("GET", "/api/admin/sauvegardes", undefined, token).then((d) => setList(d.sauvegardes)).catch((e) => setErr((e as Error).message)); }, [token, tick]);
   if (err) return <div className="card error">{err}</div>;
   if (!list) return <div className="card empty">Chargement…</div>;
@@ -286,7 +286,7 @@ function Backups({ token, tick, onOpen }: { token: string; tick: number; onOpen:
   return (
     <div className="card">
       <div className="card-head">
-        <Chips value={f} onChange={setF} options={[["tous", `Toutes (${list.length})`], ["argent", "Nova Argent"], ["taches", "Nova Tâches"], ["notes", "Nova Notes"], ["jour", "Automatiques"], ["manuel", "Manuelles"], ["ancienne", "Anciennes"]]} />
+        <Chips value={f} onChange={setF} options={[["tous", `Toutes (${list.length})`], ["argent", "Nova Argent"], ["taches", "Nova Tâches"], ["notes", "Nova Notes"], ["auth", "Authentificateur"], ["jour", "Automatiques"], ["manuel", "Manuelles"], ["ancienne", "Anciennes"]]} />
         <div className="grow" />
         <input className="input search" placeholder="Chercher un e-mail ou un PC" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
