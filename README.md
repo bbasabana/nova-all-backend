@@ -59,6 +59,18 @@ Si la base n'a qu'une adresse interne (par exemple `mb-db-xxxx:5432` chez Miabi)
 4. Variables d'environnement : les mêmes qu'à la [section 2](#2-variables-denvironnement), avec l'adresse interne de la base telle quelle dans `DATABASE_URL`.
 5. Ajouter un domaine (route HTTPS) à l'application, puis vérifier `https://<domaine>/api/sante`.
 
+### Vercel en relais vers Miabi
+
+Quand le serveur tourne chez Miabi (base interne), le projet Vercel peut rester : il sert alors de **relais**.
+Dans Vercel, une seule variable suffit, puis **Redeploy** :
+
+| Variable | Valeur |
+|---|---|
+| `NOVA_BACKEND_URL` | l'adresse publique du serveur Miabi, par exemple `https://nova-backend.<domaine>` |
+
+Supprimer alors `DATABASE_URL`, `JWT_SECRET`, `ADMIN_*` de Vercel : ils ne servent plus là-bas (ils sont chez Miabi).
+Toutes les requêtes (admin et API) passent à Miabi ; les applications peuvent garder `https://nova-all-backend.vercel.app`.
+
 ---
 
 ## 2. Variables d'environnement
