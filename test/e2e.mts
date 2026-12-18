@@ -1,0 +1,146 @@
+// End-to-end test of the running server (next start / next dev), over HTTP.
+//   1. start it on a test database:  DATABASE_URL=pglite:./test-data  ADMIN_PASSWORD=admin-test-123  npm run build && npm start
+//   2. npm test   (NOVA_URL=http://localhost:3000 by default)
+import crypto from "node:crypto";
+const BASE = process.env.NOVA_URL ?? "http://localhost:3000";
+const clientSecret = (email: string, password: string) => crypto.pbkdf2Sync(password, "nova.auth|" + email.trim().toLowerCase(), 100000, 32, "sha256").toString("base64");
+let ok = 0, bad = 0;
+const check = (name: string, cond: boolean, extra = "") => { if (cond) ok++; else bad++; console.log((cond ? "  ✓ " : "  ✗ ") + name + (extra ? "  " + extra : "")); };
+const call = (method: string, path: string, body?: unknown, token?: string, raw?: Uint8Array) =>
+  fetch(BASE + path, {
+    method,
+    headers: { ...(raw ? { "content-type": "application/octet-stream" } : { "content-type": "application/json" }), ...(token ? { authorization: "Bearer " + token } : {}), "x-forwarded-for": "10.0.0." + Math.floor(Math.random() * 250) },
+    body: raw ? (raw as unknown as BodyInit) : body ? JSON.stringify(body) : undefined,
+  });
+
+
+const r0 = await call("GET", "/api/sante");
+check("santé", r0.status === 200);
+
+// accounts
+const s1 = clientSecret("Jean@Mail.com ", "motdepasse1");
+let r = await call("POST", "/api/auth/inscription", { email: "jean@mail.com", password: s1 });
+const j1 = await r.json() as any;
+check("inscription", r.status === 201 && !!j1.access_token && !!j1.refresh_token && !!j1.user?.id);
+r = await call("POST", "/api/auth/inscription", { email: "JEAN@mail.com", password: s1 });
+check("même e-mail refusé", r.status === 409 && (await r.json() as any).error === "user_already_exists");
+r = await call("POST", "/api/auth/inscription", { email: "pas-une-adresse", password: s1 });
+check("e-mail invalide refusé", r.status === 400);
+r = await call("POST", "/api/auth/connexion", { email: "jean@mail.com", password: clientSecret("jean@mail.com", "mauvais") });
+check("mauvais mot de passe refusé", r.status === 401);
+r = await call("POST", "/api/auth/connexion", { email: "jean@mail.com", password: s1 });
+const j2 = await r.json() as any;
+check("connexion", r.status === 200 && j2.user.id === j1.user.id);
+
+// copies
+const uid = j1.user.id as string;
+const blob = new Uint8Array(5000).map((_, i) => (i * 37) % 256);
+const p = `${uid}/argent/jour-2026-12-18.nova`;
+r = await call("PUT", `/api/sauvegardes?path=${encodeURIComponent(p)}&app=argent&kind=jour&nb=412&device=pc1`, undefined, j2.access_token, blob);
+const put = await r.json() as any;
+check("envoi d'une copie", r.status === 200 && put.size === 5000 && put.nb === 412, JSON.stringify(put).slice(0, 80));
+r = await call("PUT", `/api/sauvegardes?path=${encodeURIComponent(p)}&app=argent&kind=jour&nb=413&device=pc1`, undefined, j2.access_token, blob.slice(0, 4000));
+check("même jour remplacé", r.status === 200 && (await r.json() as any).nb === 413);
+r = await call("GET", "/api/sauvegardes?app=argent", undefined, j2.access_token);
+const list = await r.json() as any[];
+check("liste", r.status === 200 && list.length === 1 && list[0].size === 4000);
+r = await call("GET", "/api/sauvegardes/fichier?path=" + encodeURIComponent(p), undefined, j2.access_token);
+const back = new Uint8Array(await r.arrayBuffer());
+check("récupération identique", r.status === 200 && back.length === 4000 && back.every((b, i) => b === blob[i]));
+r = await call("PUT", `/api/sauvegardes?path=${encodeURIComponent("autre-id/argent/x.nova")}&app=argent&kind=jour`, undefined, j2.access_token, blob);
+check("chemin d'un autre refusé", r.status === 403);
+r = await call("GET", "/api/sauvegardes", undefined, "faux");
+check("sans connexion refusé", r.status === 401);
+
+// another user cannot see or overwrite
+r = await call("POST", "/api/auth/inscription", { email: "marie@mail.com", password: clientSecret("marie@mail.com", "secret-marie") });
+const m = await r.json() as any;
+r = await call("GET", "/api/sauvegardes/fichier?path=" + encodeURIComponent(p), undefined, m.access_token);
+check("un autre ne lit pas la copie", r.status === 404);
+r = await call("GET", "/api/sauvegardes", undefined, m.access_token);
+check("un autre ne la voit pas", (await r.json() as any[]).length === 0);
+
+// refresh (one use)
+r = await call("POST", "/api/auth/renouveler", { refresh_token: j2.refresh_token });
+const j3 = await r.json() as any;
+check("renouvellement", r.status === 200 && !!j3.access_token && j3.refresh_token !== j2.refresh_token);
+r = await call("POST", "/api/auth/renouveler", { refresh_token: j2.refresh_token });
+check("ancien jeton refusé", r.status === 401);
+
+// delete
+r = await call("POST", "/api/sauvegardes/supprimer", { paths: [p] }, j3.access_token);
+check("suppression", (await r.json() as any).supprimees === 1);
+await call("PUT", `/api/sauvegardes?path=${encodeURIComponent(`${uid}/taches/jour-2026-12-18.nova`)}&app=taches&kind=jour&nb=20`, undefined, j3.access_token, blob);
+await call("PUT", `/api/sauvegardes?path=${encodeURIComponent(`${uid}/argent/ancienne-1.nova`)}&app=argent&kind=ancienne&nb=300`, undefined, j3.access_token, blob);
+
+// dashboard
+r = await call("GET", "/api/admin/stats", undefined, j3.access_token);
+check("un utilisateur n'ouvre pas le tableau de bord", r.status === 401);
+r = await call("POST", "/api/admin/connexion", { email: "admin@nova.local", password: clientSecret("admin@nova.local", "mauvais") });
+check("admin : mauvais mot de passe refusé", r.status === 401);
+r = await call("POST", "/api/admin/connexion", { email: "admin@nova.local", password: clientSecret("admin@nova.local", "admin-test-123") });
+const ad = await r.json() as any;
+check("admin : connexion", r.status === 200 && !!ad.access_token);
+r = await call("GET", "/api/admin/stats", undefined, ad.access_token);
+const st = await r.json() as any;
+check("statistiques", r.status === 200 && st.utilisateurs === 2 && st.sauvegardes === 2 && st.anciennes === 1 && st.synchros_total === 4 && st.par_jour.length === 30 && st.derniers.length === 2,
+  JSON.stringify({ u: st.utilisateurs, s: st.sauvegardes, a: st.anciennes, sy: st.synchros_total, apps: st.par_app, jour: st.par_jour.at(-1) }));
+r = await call("POST", "/api/admin/mot-de-passe", { password: clientSecret("admin@nova.local", "nouveau-mdp-456") }, ad.access_token);
+check("admin : changer le mot de passe", r.status === 200);
+r = await call("POST", "/api/admin/connexion", { email: "admin@nova.local", password: clientSecret("admin@nova.local", "nouveau-mdp-456") });
+check("admin : nouveau mot de passe accepté", r.status === 200);
+r = await call("GET", "/");
+check("page d'accueil = connexion admin", r.status === 200 && (await r.text()).includes("Tableau de bord Nova"));
+r = await call("GET", "/admin");
+check("ancienne adresse /admin renvoie à l'accueil", r.status === 200 && r.url.endsWith("/"));
+
+// forgotten password: the code of Nova Argent gives the key back, then a new password
+const kin = (path: string, b: unknown) => fetch(BASE + path, { method: "POST", headers: { "content-type": "application/json", "x-vercel-ip-country": "CD", "x-vercel-ip-city": "Kinshasa", "x-forwarded-for": "10.1.0." + Math.floor(Math.random() * 250) }, body: JSON.stringify(b) });
+const pinOk = clientSecret("paul@mail.com", "pin:4821"), pinBad = clientSecret("paul@mail.com", "pin:0000");
+r = await kin("/api/auth/inscription", { email: "paul@mail.com", password: clientSecret("paul@mail.com", "ancien-mdp"), wrap_pw: "SCELLE-MDP", wrap_pin: "SCELLE-CODE", pin_secret: pinOk, device: "PC de Paul" });
+const pj = await r.json() as any;
+check("inscription avec code de récupération", r.status === 201 && pj.recuperation === true);
+r = await kin("/api/auth/connexion", { email: "paul@mail.com", password: clientSecret("paul@mail.com", "ancien-mdp") });
+const pj2 = await r.json() as any;
+check("connexion rend la clé scellée", r.status === 200 && pj2.wrap_pw === "SCELLE-MDP" && pj2.recuperation === true);
+r = await kin("/api/auth/recuperer", { email: "paul@mail.com", pin_secret: pinBad });
+check("code faux refusé", r.status === 401 && (await r.json() as any).message.includes("encore 4"));
+r = await kin("/api/auth/recuperer", { email: "paul@mail.com", pin_secret: pinOk });
+const rec = await r.json() as any;
+check("bon code : clé et jeton", r.status === 200 && rec.wrap_pin === "SCELLE-CODE" && !!rec.reset_token);
+r = await kin("/api/auth/nouveau-mot-de-passe", { reset_token: j2.access_token, password: clientSecret("paul@mail.com", "x"), wrap_pw: "Z" });
+check("jeton ordinaire refusé pour changer le mot de passe", r.status === 401);
+r = await kin("/api/auth/nouveau-mot-de-passe", { reset_token: rec.reset_token, password: clientSecret("paul@mail.com", "nouveau-mdp"), wrap_pw: "SCELLE-MDP-2", device: "Autre PC" });
+check("nouveau mot de passe", r.status === 200 && !!(await r.json() as any).access_token);
+r = await call("POST", "/api/auth/renouveler", { refresh_token: pj2.refresh_token });
+check("les autres PC sont déconnectés", r.status === 401);
+r = await kin("/api/auth/connexion", { email: "paul@mail.com", password: clientSecret("paul@mail.com", "ancien-mdp") });
+check("ancien mot de passe refusé", r.status === 401);
+r = await kin("/api/auth/connexion", { email: "paul@mail.com", password: clientSecret("paul@mail.com", "nouveau-mdp") });
+const pj3 = await r.json() as any;
+check("nouveau mot de passe accepté, nouvelle clé scellée", r.status === 200 && pj3.wrap_pw === "SCELLE-MDP-2" && !!pj3.mot_de_passe_change);
+r = await call("POST", "/api/compte/recuperation", { pin_secret: clientSecret("paul@mail.com", "pin:7777"), wrap_pin: "SCELLE-CODE-2", device: "Autre PC" }, pj3.access_token);
+check("nouveau code enregistré", r.status === 200);
+for (let i = 0; i < 5; i++) r = await kin("/api/auth/recuperer", { email: "paul@mail.com", pin_secret: pinBad });
+check("5 codes faux : bloqué", r.status === 401 && (await r.json() as any).message.includes("bloquée"));
+r = await kin("/api/auth/recuperer", { email: "paul@mail.com", pin_secret: clientSecret("paul@mail.com", "pin:7777") });
+check("même le bon code attend la fin du blocage", r.status === 429);
+r = await call("GET", "/api/admin/stats", undefined, ad.access_token);
+const st3 = await r.json() as any;
+const paul = st3.derniers.find((u: any) => u.email === "paul@mail.com");
+check("admin : pays des comptes", paul?.pays === "CD" && paul?.ville === "Kinshasa" && st3.pays.some((p: any) => p.pays === "CD"));
+r = await call("GET", "/api/admin/utilisateur?id=" + paul?.id, undefined, ad.access_token);
+const det = await r.json() as any;
+const types = det.journal?.map((j: any) => j.type) ?? [];
+check("admin : fiche d'un compte", r.status === 200 && det.email === "paul@mail.com" && det.recuperation && types.includes("inscription") && types.includes("nouveau mot de passe") && types.includes("code faux") && det.journal.filter((j: any) => j.type !== "code de récupération").every((j: any) => j.pays === "CD"), types.slice(0, 5).join(", "));
+r = await call("GET", "/api/admin/utilisateur?id=" + paul?.id, undefined, pj3.access_token);
+check("un utilisateur n'ouvre pas la fiche", r.status === 401);
+
+// account deletion takes everything with it
+r = await call("POST", "/api/compte/supprimer", {}, j3.access_token);
+r = await call("GET", "/api/admin/stats", undefined, ad.access_token);
+const st2 = await r.json() as any;
+check("compte supprimé avec ses copies", st2.utilisateurs === 2 && st2.sauvegardes === 0);
+
+console.log(`\n${ok} réussis, ${bad} échoués`);
+process.exit(bad ? 1 : 0);

@@ -1,0 +1,10 @@
+node_modules/
+.next/
+out/
+.env
+.env*.local
+.admin-mot-de-passe.txt
+.vercel/
+test-data/
+*.tsbuildinfo
+next-env.d.ts
