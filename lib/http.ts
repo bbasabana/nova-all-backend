@@ -1,6 +1,8 @@
 import { getDb } from "./db";
 import { ready } from "./init";
 import { readAccess } from "./security";
+import { eq } from "drizzle-orm";
+import { schema } from "./db";
 
 export type Who = { sub: string; role: string; email: string };
 type Status = 400 | 401 | 403 | 404 | 409 | 413 | 429 | 500 | 503;
@@ -43,7 +45,21 @@ export function route(role: "public" | "user" | "admin", fn: (req: Request, ctx:
       if (!w || w.role !== role) return fail(401, "unauthorized", role === "admin" ? "Reconnecte-toi." : "Ta connexion a expiré : reconnecte-toi.");
       who = w;
     }
-    try { return await fn(req, { db: await getDb(), who }); }
+    try {
+      const db = await getDb();
+      if (role === "user") {
+        const [u] = await db.select({ blockedAt: schema.users.blockedAt, reason: schema.users.blockedReason }).from(schema.users).where(eq(schema.users.id, who.sub)).limit(1);
+        if (!u) return fail(401, "unauthorized", "Ta connexion a expiré : reconnecte-toi.");
+        // the support chat stays open, so a blocked person can still ask why
+        if (u.blockedAt && !new URL(req.url).pathname.startsWith("/api/support")) {
+          const { blockedMessage } = await import("./accounts");
+          return fail(403, "account_blocked", blockedMessage(u.reason));
+        }
+        const { touchApp } = await import("./accounts");
+        await touchApp(db, req, who.sub).catch((e) => console.error("apps", e));
+      }
+      return await fn(req, { db, who });
+    }
     catch (e) {
       console.error(new Date().toISOString(), req.method, new URL(req.url).pathname, e);
       return fail(500, "server_error", "Le serveur a un problème. Réessaie plus tard.");

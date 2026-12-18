@@ -166,7 +166,7 @@ const du = await r.json() as any;
 check("admin : historique des restaurations", du.restaurations?.length === 2 && du.restaurations.some((x: any) => !x.ok && x.erreur) && du.journal.some((j: any) => j.type === "restauration échouée"));
 r = await call("GET", "/api/admin/stats", undefined, ad.access_token);
 const st4 = await r.json() as any;
-check("admin : Nova Notes et restaurations comptées", st4.par_app.notes === 1 && st4.restaurations_7j === 2 && st4.restaurations_echouees_7j === 1);
+check("admin : Nova Notes et restaurations comptées", st4.par_app_sauvegardes.notes === 1 && st4.restaurations_7j === 2 && st4.restaurations_echouees_7j === 1);
 
 // support chat
 r = await call("POST", "/api/support", { texte: "Bonjour, ma restauration ne marche pas", app: "taches", device: "pc1" }, j3.access_token);
@@ -191,6 +191,39 @@ r = await call("GET", "/api/admin/support", undefined, j3.access_token);
 check("un utilisateur ne voit pas le support des autres", r.status === 401);
 r = await call("GET", "/api/admin/activite", undefined, ad.access_token);
 check("admin : restaurations dans l'activité", (await r.json() as any).activite.some((a: any) => a.type === "restauration échouée" && a.erreur));
+
+// apps of an account, updates, block, download
+const asApp = (app: string, version: string, method: string, path: string, token: string) =>
+  fetch(BASE + path, { method, headers: { authorization: "Bearer " + token, "x-nova-app": app, "x-nova-version": version, "x-nova-device": "pc-test" } });
+r = await asApp("auth", "3.15.0", "GET", "/api/sauvegardes?app=auth", j3.access_token);
+check("app : Nova Authentificateur associée", r.status === 200);
+r = await asApp("auth", "3.16.0", "GET", "/api/sauvegardes?app=auth", j3.access_token);
+r = await call("GET", "/api/admin/utilisateur?id=" + uid, undefined, ad.access_token);
+const du2 = await r.json() as any;
+check("admin : apps du compte avec version", du2.apps?.some((a: any) => a.app === "auth" && a.version === "3.16.0") && !du2.apps.some((a: any) => a.app === "argent"));
+check("admin : mise à jour notée", du2.journal.some((j: any) => j.type === "mise à jour" && j.app === "auth" && j.detail === "3.15.0 → 3.16.0") && du2.journal.some((j: any) => j.type === "première utilisation" && j.app === "auth"));
+r = await call("GET", "/api/admin/stats", undefined, ad.access_token);
+const st5 = await r.json() as any;
+check("admin : comptes par app et versions", st5.par_app.auth === 1 && st5.versions.some((v: any) => v.app === "auth" && v.version === "3.16.0") && st5.derniers.find((u: any) => u.id === uid)?.apps.some((a: any) => a.app === "auth"));
+r = await call("GET", "/api/admin/copie?user_id=" + uid + "&path=" + encodeURIComponent(tpath), undefined, ad.access_token);
+check("admin : télécharger une copie", r.status === 200 && (r.headers.get("content-disposition") ?? "").includes("attachment") && (await r.arrayBuffer()).byteLength > 0);
+r = await call("GET", "/api/admin/copie?user_id=" + uid + "&path=" + encodeURIComponent(tpath), undefined, j3.access_token);
+check("un utilisateur ne télécharge pas par l'admin", r.status === 401);
+r = await call("POST", "/api/admin/bloquer", { user_id: uid, bloquer: true, raison: "test" }, ad.access_token);
+check("admin : bloquer", r.status === 200);
+r = await call("GET", "/api/sauvegardes?app=taches", undefined, j3.access_token);
+check("bloqué : plus de sauvegardes", r.status === 403 && (await r.json() as any).error === "account_blocked");
+r = await call("POST", "/api/auth/connexion", { email: "jean@mail.com", password: s1 });
+check("bloqué : connexion refusée", r.status === 403);
+r = await call("POST", "/api/support", { texte: "Pourquoi suis-je bloqué ?" }, j3.access_token);
+check("bloqué : le support reste ouvert", r.status === 200);
+r = await call("GET", "/api/admin/stats", undefined, ad.access_token);
+check("admin : comptes bloqués comptés", (await r.json() as any).bloques === 1);
+r = await call("POST", "/api/admin/bloquer", { user_id: uid, bloquer: false }, ad.access_token);
+r = await call("POST", "/api/auth/connexion", { email: "jean@mail.com", password: s1 });
+const j4 = await r.json() as any;
+check("débloqué : connexion à nouveau", r.status === 200 && !!j4.access_token);
+j3.access_token = j4.access_token;
 
 // account deletion takes everything with it
 r = await call("POST", "/api/compte/supprimer", {}, j3.access_token);

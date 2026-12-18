@@ -1,4 +1,4 @@
-import { pgTable, uuid, text, integer, bigint, timestamp, customType, index, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, uuid, text, integer, bigint, timestamp, customType, index, uniqueIndex, primaryKey } from "drizzle-orm/pg-core";
 
 /** Raw bytes (the encrypted copies). */
 const bytea = customType<{ data: Buffer; driverData: Buffer | Uint8Array }>({
@@ -25,7 +25,19 @@ export const users = pgTable("users", {
   passwordChangedAt: timestamp("password_changed_at", { withTimezone: true }),
   conseilPath: text("conseil_path"),       // a copy the support recommends to restore (shown first in the app)
   conseilAt: timestamp("conseil_at", { withTimezone: true }),
+  blockedAt: timestamp("blocked_at", { withTimezone: true }),   // set by an admin: no sign-in, no backup, no restore
+  blockedReason: text("blocked_reason"),
 }, (t) => [uniqueIndex("users_email").on(t.email)]);
+
+/** Which apps an account uses: added the first time an app talks to the server with this account (then "active"). */
+export const userApps = pgTable("user_apps", {
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  app: text("app").notNull(),                // argent | taches | notes | auth
+  version: text("version"),                  // the last version seen (3.15.0…)
+  device: text("device"),
+  firstAt: timestamp("first_at", { withTimezone: true }).notNull().defaultNow(),
+  lastAt: timestamp("last_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.userId, t.app] }), index("user_apps_app").on(t.app, t.lastAt)]);
 
 /** Refresh tokens (stored hashed): one per signed-in PC. */
 export const sessions = pgTable("sessions", {
@@ -69,6 +81,8 @@ export const evenements = pgTable("evenements", {
   id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
   userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   type: text("type").notNull(),
+  app: text("app"),                          // for "mise à jour", "première utilisation"…
+  detail: text("detail"),                    // "3.14.0 → 3.15.0", the reason of a block…
   device: text("device"),
   country: text("country"),
   city: text("city"),
