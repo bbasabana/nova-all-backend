@@ -1,22 +1,20 @@
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { secureHeaders } from "hono/secure-headers";
 import { and, count, countDistinct, desc, eq, gt, inArray, sql, sum } from "drizzle-orm";
-import { db, schema } from "./db.ts";
-import { setAdminSecret } from "./admin.ts";
+import { db, schema, projectDir } from "./db.js";
+import { setAdminSecret } from "./admin.js";
 import {
   ACCESS_SECONDS, DUMMY_HASH, REFRESH_DAYS, checkSecret, hashSecret, normEmail, randomToken,
   readAccess, sha256, signAccess, tooMany, validEmail,
-} from "./security.ts";
+} from "./security.js";
 
 const { users, sessions, sauvegardes, synchros, admins } = schema;
 const APPS = new Set(["argent", "taches"]);
 const KINDS = new Set(["jour", "manuel", "ancienne"]);
-const here = path.dirname(fileURLToPath(import.meta.url));
-const dashboard = path.join(here, "..", "public", "tableau-de-bord.html");
+const dashboard = path.join(projectDir("public"), "tableau-de-bord.html");
 
 type Who = { sub: string; role: string; email: string };
 export const app = new Hono<{ Variables: { who: Who } }>();
@@ -114,7 +112,7 @@ app.get("/api/sauvegardes", user, async (c) => {
   return c.json(l.map(row));
 });
 
-const maxMb = Number(process.env.MAX_FICHIER_MO ?? 25);
+const maxMb = Number(process.env.MAX_FICHIER_MO ?? (process.env.VERCEL ? 4 : 25));
 app.put("/api/sauvegardes", user, bodyLimit({ maxSize: maxMb * 1024 * 1024, onError: (c) => fail(c, 413, "too_large", "Fichier trop gros.") }), async (c) => {
   const who = c.get("who");
   const q = c.req.query();

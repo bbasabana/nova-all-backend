@@ -5,10 +5,10 @@ process.env.JWT_SECRET = "test-secret-test-secret-test-secret-123456";
 process.env.ADMIN_EMAIL = "admin@nova.local";
 process.env.ADMIN_PASSWORD = "admin-test-123";
 
-const { migrate, closeDb } = await import("../src/db.ts");
-const { ensureDefaultAdmin } = await import("../src/admin.ts");
-const { app } = await import("../src/app.ts");
-const { clientSecret } = await import("../src/security.ts");
+const { migrate, closeDb } = await import("../src/db.js");
+const { ensureDefaultAdmin } = await import("../src/admin.js");
+const { app } = await import("../src/app.js");
+const { clientSecret } = await import("../src/security.js");
 
 let ok = 0, bad = 0;
 const check = (name: string, cond: boolean, extra = "") => { if (cond) ok++; else bad++; console.log((cond ? "  ✓ " : "  ✗ ") + name + (extra ? "  " + extra : "")); };

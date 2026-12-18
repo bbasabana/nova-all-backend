@@ -1,5 +1,5 @@
-import { migrate, closeDb } from "./db.ts";
-import { ensureDefaultAdmin } from "./admin.ts";
+import { migrate, closeDb } from "./db.js";
+import { ensureDefaultAdmin } from "./admin.js";
 
 await migrate();
 const a = await ensureDefaultAdmin();

@@ -3,3 +3,4 @@ node_modules/
 .admin-mot-de-passe.txt
 *.pglite/
 test-data/
+.vercel/

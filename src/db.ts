@@ -1,10 +1,16 @@
 import "dotenv/config";
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import * as schema from "./schema.ts";
+import * as schema from "./schema.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-export const migrationsFolder = path.join(here, "..", "drizzle");
+/** A folder of the project (drizzle/, public/), next to src/ or in the current folder (Vercel). */
+export function projectDir(name: string): string {
+  const a = path.join(here, "..", name);
+  return fs.existsSync(a) ? a : path.join(process.cwd(), name);
+}
+export const migrationsFolder = projectDir("drizzle");
 
 /**
  * DATABASE_URL = postgres://… (production), or "pglite:memory" / "pglite:<folder>" for tests (a Postgres that runs inside Node).
@@ -25,7 +31,8 @@ async function open() {
   const { drizzle } = await import("drizzle-orm/postgres-js");
   const { migrate } = await import("drizzle-orm/postgres-js/migrator");
   const ssl = process.env.DATABASE_SSL === "true" ? "require" : undefined;
-  const client = postgres(url, { max: Number(process.env.DATABASE_POOL ?? 10), ssl });
+  // on Vercel each function instance keeps few connections; DATABASE_PREPARE=false behind a pooler (PgBouncer, Neon, Supabase…)
+  const client = postgres(url, { max: Number(process.env.DATABASE_POOL ?? (process.env.VERCEL ? 3 : 10)), ssl, prepare: process.env.DATABASE_PREPARE !== "false", idle_timeout: 20 });
   const db = drizzle(client, { schema });
   return { db, migrate: () => migrate(db, { migrationsFolder }), close: () => client.end() };
 }

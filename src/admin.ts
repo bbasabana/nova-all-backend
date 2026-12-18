@@ -3,8 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { count } from "drizzle-orm";
-import { db, schema } from "./db.ts";
-import { clientSecret, hashSecret, normEmail } from "./security.ts";
+import { db, schema } from "./db.js";
+import { clientSecret, hashSecret, normEmail } from "./security.js";
 
 /**
  * The default admin: created at start-up when the "admins" table is empty.
@@ -17,6 +17,10 @@ export async function ensureDefaultAdmin(): Promise<{ created: boolean; email: s
   if (n > 0) return { created: false, email };
   let password = process.env.ADMIN_PASSWORD ?? "";
   let file: string | undefined;
+  if (!password && process.env.VERCEL) {
+    console.error("ADMIN_PASSWORD manque : ajoute-le dans les variables d'environnement de Vercel, puis redéploie. Aucun admin n'a été créé.");
+    return { created: false, email };
+  }
   if (!password) {
     password = crypto.randomBytes(12).toString("base64url");
     file = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", ".admin-mot-de-passe.txt");
