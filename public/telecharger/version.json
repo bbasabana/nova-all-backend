@@ -4,28 +4,28 @@
                   {
                       "icon":  "Nova-Argent.png",
                       "file":  "Nova-Argent.exe",
-                      "size":  7397888
+                      "size":  7461376
                   },
                   {
                       "icon":  "Nova-Taches.png",
                       "file":  "Nova-Taches.exe",
-                      "size":  12947456
+                      "size":  13058560
                   },
                   {
                       "icon":  "Nova-Notes.png",
                       "file":  "Nova-Notes.exe",
-                      "size":  12947456
+                      "size":  13058560
                   },
                   {
                       "icon":  "Nova-Authentificateur.png",
                       "file":  "Nova-Authentificateur.exe",
-                      "size":  12947456
+                      "size":  13058560
                   },
                   {
                       "icon":  "NovaDock.png",
                       "file":  "NovaDock.exe",
-                      "size":  1833472
+                      "size":  1849344
                   }
               ],
-    "version":  "3.21.0.0"
+    "version":  "3.22.0.0"
 }
