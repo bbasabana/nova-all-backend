@@ -46,7 +46,7 @@ async function api<T>(method: string, path: string, body?: unknown, token?: stri
   return d as T;
 }
 
-const bulletOf = (t: string) => t === "sauvegarde" ? "sync" : t === "code faux" || t === "restauration échouée" || t.startsWith("bloqué") || t.startsWith("connexion refusée") ? "bad" : t === "restauration" ? "restore" : t === "mise à jour" || t === "première utilisation" ? "update" : "event";
+const bulletOf = (t: string) => t === "sauvegarde" ? "sync" : t === "code faux" || t === "restauration échouée" || t.startsWith("bloqué") || t.startsWith("connexion refusée") || t === "réinitialisation" || t === "sauvegarde supprimée" ? "bad" : t === "restauration" ? "restore" : t === "mise à jour" || t === "première utilisation" ? "update" : "event";
 const labelOf = (t: string, app: string | null, detail?: string | null) => {
   const base = t === "sauvegarde" ? `Sauvegarde Nova ${appName(app)}`
     : t.startsWith("restauration") ? `${t[0].toUpperCase() + t.slice(1)} · Nova ${appName(app)}`
@@ -573,6 +573,11 @@ function UserPanel({ id, token, onClose, onChat, onChanged }: { id: string; toke
   const [busy, setBusy] = useState("");
   const [blocking, setBlocking] = useState(false);
   const [reason, setReason] = useState("");
+  const [resetting, setResetting] = useState(false);
+  const [rApp, setRApp] = useState<string>("toutes");
+  const [rMode, setRMode] = useState<"zero" | "date">("zero");
+  const [rWhen, setRWhen] = useState(() => { const d = new Date(); d.setHours(6, 0, 0, 0); if (d.getTime() > Date.now()) d.setDate(d.getDate() - 1); const p = (n: number) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T06:00`; });
+  const [info, setInfo] = useState("");
   const reload = useCallback(() => { api<Detail>("GET", "/api/admin/utilisateur?id=" + id, undefined, token).then(setD).catch((e) => setErr((e as Error).message)); }, [id, token]);
   useEffect(reload, [reload]);
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; addEventListener("keydown", k); return () => removeEventListener("keydown", k); }, [onClose]);
@@ -599,6 +604,21 @@ function UserPanel({ id, token, onClose, onChat, onChanged }: { id: string; toke
     catch (e) { setErr((e as Error).message); }
     setBusy("");
   };
+  const reset = async () => {
+    setBusy("reset"); setErr(""); setInfo("");
+    try {
+      const r = await api<{ supprimees: number }>("POST", "/api/admin/reinitialiser", { user_id: id, app: rApp, mode: rMode, depuis: rMode === "date" ? new Date(rWhen).toISOString() : undefined }, token);
+      setResetting(false); reload(); onChanged();
+      setInfo(`Fait : ${r.supprimees} sauvegarde(s) supprimée(s). Chaque PC suivra à sa prochaine synchronisation (il garde une copie locale de ce qu'il avait).`);
+    } catch (e) { setErr((e as Error).message); }
+    setBusy("");
+  };
+  const removeCopy = async (path: string, label: string) => {
+    if (!confirm(`Supprimer la sauvegarde du ${label} ? Elle ne pourra plus être restaurée.`)) return;
+    setBusy("rm:" + path); setErr("");
+    try { await api("POST", "/api/admin/sauvegarde-supprimer", { user_id: id, path }, token); reload(); onChanged(); } catch (e) { setErr((e as Error).message); }
+    setBusy("");
+  };
   const failed = d ? d.restaurations.filter((r) => !r.ok).length : 0;
   const inApp = <T extends { app: string | null }>(l: T[]) => l.filter((x) => appF === "tous" || x.app === appF);
   const updates = d ? d.journal.filter((j) => j.type === "mise à jour" || j.type === "première utilisation") : [];
@@ -620,6 +640,7 @@ function UserPanel({ id, token, onClose, onChat, onChanged }: { id: string; toke
             {d.bloque
               ? <button className="btn btn-ghost" disabled={busy === "block"} onClick={() => block(false)}>{busy === "block" ? "…" : "Débloquer le compte"}</button>
               : <button className="btn btn-danger" onClick={() => setBlocking(true)}>Bloquer le compte</button>}
+            <button className="btn btn-ghost" onClick={() => { setResetting(!resetting); setBlocking(false); }}>Réinitialiser…</button>
           </div>
         )}
         {d?.bloque && <div className="note-bad">Bloqué le {when(d.bloque)}{d.raison ? ` · ${d.raison}` : ""}. Il ne peut plus se connecter, sauvegarder ni restaurer ; il peut encore écrire au support.</div>}
@@ -634,6 +655,42 @@ function UserPanel({ id, token, onClose, onChat, onChanged }: { id: string; toke
             </div>
           </div>
         )}
+        {resetting && d && (
+          <div className="confirm">
+            <b>Réinitialiser les données de {d.email}</b>
+            <div className="sub">Les sauvegardes en ligne sont supprimées. À sa prochaine synchronisation, chaque PC suit : l&apos;application repart de zéro, ou revient à la dernière sauvegarde d&apos;avant la date choisie. Avant, le PC garde une copie locale de ce qu&apos;il avait.</div>
+            <div className="reset-grid">
+              <label>Application
+                <select className="input" value={rApp} onChange={(e) => setRApp(e.target.value)}>
+                  <option value="toutes">Toutes ses applications</option>
+                  {APPS.map((a) => <option key={a} value={a}>Nova {appName(a)}{d.apps.some((x) => x.app === a) ? "" : " (non utilisée)"}</option>)}
+                </select>
+              </label>
+              <div className="reset-modes">
+                <button className={"mini" + (rMode === "zero" ? " on" : "")} onClick={() => setRMode("zero")}>Tout remettre à zéro</button>
+                <button className={"mini" + (rMode === "date" ? " on" : "")} onClick={() => setRMode("date")}>Revenir à une date</button>
+              </div>
+              {rMode === "date" && (
+                <label>Garder ce qui existait avant le
+                  <input className="input" type="datetime-local" value={rWhen} max={new Date().toISOString().slice(0, 16)} onChange={(e) => setRWhen(e.target.value)} />
+                  <span className="sub">Les sauvegardes faites après ce moment sont supprimées.</span>
+                </label>
+              )}
+            </div>
+            <div className="sub" style={{ marginTop: 8 }}>
+              {(() => {
+                const list = d.sauvegardes.filter((c) => rApp === "toutes" || c.app === rApp);
+                const n = rMode === "zero" ? list.length : list.filter((c) => new Date(c.updated_at).getTime() > new Date(rWhen).getTime()).length;
+                return <b>{n} sauvegarde(s) seront supprimées.</b>;
+              })()}
+            </div>
+            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 10 }}>
+              <button className="btn btn-ghost" onClick={() => setResetting(false)}>Annuler</button>
+              <button className="btn btn-danger" disabled={busy === "reset"} onClick={reset}>{busy === "reset" ? "…" : rMode === "zero" ? "Remettre à zéro" : "Revenir à cette date"}</button>
+            </div>
+          </div>
+        )}
+        {info && <div className="note-ok">{info}</div>}
         {err && <div className="error">{err}</div>}
         {d && (
           <>
@@ -683,7 +740,8 @@ function UserPanel({ id, token, onClose, onChat, onChanged }: { id: string; toke
                           <button className="mini" disabled={!!busy} onClick={() => download(c.path)}>{busy === "dl:" + c.path ? "…" : "Télécharger"}</button>{" "}
                           {c.conseillee
                             ? <button className="mini on" disabled={!!busy} onClick={() => advise(null)}>Conseillée ✓</button>
-                            : <button className="mini" disabled={!!busy} onClick={() => advise(c.path)}>{busy === c.path ? "…" : "Conseiller"}</button>}
+                            : <button className="mini" disabled={!!busy} onClick={() => advise(c.path)}>{busy === c.path ? "…" : "Conseiller"}</button>}{" "}
+                          <button className="mini danger" disabled={!!busy} onClick={() => removeCopy(c.path, shortWhen(c.updated_at))}>{busy === "rm:" + c.path ? "…" : "Supprimer"}</button>
                         </td>
                       </tr>
                     ))}</tbody>

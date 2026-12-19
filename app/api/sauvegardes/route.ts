@@ -4,7 +4,7 @@ import { route, fail, place } from "@/lib/http";
 import { schema } from "@/lib/db";
 import { APPS, KINDS, cols, row } from "@/lib/copies";
 
-const { sauvegardes, synchros, users } = schema;
+const { sauvegardes, synchros, users, userApps } = schema;
 
 /** My copies (without their content). */
 export const GET = route("user", async (req, { db, who }) => {
@@ -14,7 +14,13 @@ export const GET = route("user", async (req, { db, who }) => {
     db.select(cols).from(sauvegardes).where(where).orderBy(desc(sauvegardes.updatedAt)).limit(1000),
     db.select({ conseil: users.conseilPath }).from(users).where(eq(users.id, who.sub)).limit(1),
   ]);
-  return Response.json(l.map((r) => ({ ...row(r), conseillee: !!u?.conseil && r.path === u.conseil })));
+  // an admin reset this app: each PC follows once (header read by the apps from 3.23; older ones ignore it)
+  const headers: Record<string, string> = {};
+  if (APPS.has(a)) {
+    const [ua] = await db.select({ at: userApps.resetAt, mode: userApps.resetMode }).from(userApps).where(and(eq(userApps.userId, who.sub), eq(userApps.app, a))).limit(1);
+    if (ua?.at) headers["X-Nova-Reset"] = new Date(ua.at).toISOString() + "|" + (ua.mode ?? "zero");
+  }
+  return Response.json(l.map((r) => ({ ...row(r), conseillee: !!u?.conseil && r.path === u.conseil })), { headers });
 });
 
 /** Send an encrypted copy (raw bytes); the same path is replaced. */

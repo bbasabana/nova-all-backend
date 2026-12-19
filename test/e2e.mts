@@ -225,6 +225,36 @@ const j4 = await r.json() as any;
 check("débloqué : connexion à nouveau", r.status === 200 && !!j4.access_token);
 j3.access_token = j4.access_token;
 
+// admin: delete one copy, go back to a date, reset to zero; the app sees the reset marker
+const putNotes = (name: string, at: string) => call("PUT", `/api/sauvegardes?path=${encodeURIComponent(`${uid}/notes/${name}.nova`)}&app=notes&kind=manuel&nb=3&device=pc1&updated_at=${at}`, undefined, j3.access_token, blob);
+await putNotes("manuel-a", "2026-12-12T05:00:00Z"); await putNotes("manuel-b", "2026-12-12T09:00:00Z"); await putNotes("manuel-c", "2026-12-13T09:00:00Z");
+r = await call("GET", "/api/sauvegardes?app=notes", undefined, j3.access_token);
+check("pas de remise à zéro au début", r.headers.get("x-nova-reset") === null);
+const nNotes = (await r.json() as any[]).length;
+r = await call("POST", "/api/admin/sauvegarde-supprimer", { user_id: uid, path: `${uid}/notes/manuel-c.nova` }, ad.access_token);
+check("admin : supprimer une sauvegarde", r.status === 200);
+r = await call("POST", "/api/admin/sauvegarde-supprimer", { user_id: uid, path: `${uid}/notes/manuel-c.nova` }, ad.access_token);
+check("supprimer deux fois : introuvable", r.status === 404);
+r = await call("POST", "/api/admin/reinitialiser", { user_id: uid, app: "notes", mode: "date", depuis: "2026-12-12T06:00:00Z" }, ad.access_token);
+const rd = await r.json() as any;
+check("admin : revenir à une date", r.status === 200 && rd.supprimees === nNotes - 2, JSON.stringify(rd));
+r = await call("GET", "/api/sauvegardes?app=notes", undefined, j3.access_token);
+const left = await r.json() as any[];
+check("seule la copie d'avant reste", left.length === 1 && left[0].path.endsWith("manuel-a.nova"));
+check("l'app reçoit la remise (date)", /\|date$/.test(r.headers.get("x-nova-reset") ?? ""), r.headers.get("x-nova-reset") ?? "");
+r = await call("POST", "/api/admin/reinitialiser", { user_id: uid, app: "notes", mode: "date", depuis: "2099-01-01T00:00:00Z" }, ad.access_token);
+check("date dans le futur refusée", r.status === 400);
+r = await call("POST", "/api/admin/reinitialiser", { user_id: uid, app: "notes", mode: "zero" }, j3.access_token);
+check("un utilisateur ne peut pas réinitialiser", r.status === 401);
+r = await call("POST", "/api/admin/reinitialiser", { user_id: uid, app: "toutes", mode: "zero" }, ad.access_token);
+check("admin : tout remettre à zéro", r.status === 200);
+r = await call("GET", "/api/sauvegardes", undefined, j3.access_token);
+check("plus aucune sauvegarde", (await r.json() as any[]).length === 0);
+r = await call("GET", "/api/sauvegardes?app=taches", undefined, j3.access_token);
+check("l'app reçoit la remise (zéro)", /\|zero$/.test(r.headers.get("x-nova-reset") ?? ""));
+r = await call("GET", "/api/admin/utilisateur?id=" + uid, undefined, ad.access_token);
+check("admin : réinitialisation dans l'historique", (await r.json() as any).journal.some((j: any) => j.type === "réinitialisation" && j.app === "notes"));
+
 // account deletion takes everything with it
 r = await call("POST", "/api/compte/supprimer", {}, j3.access_token);
 r = await call("GET", "/api/admin/stats", undefined, ad.access_token);

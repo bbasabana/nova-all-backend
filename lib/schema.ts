@@ -37,6 +37,9 @@ export const userApps = pgTable("user_apps", {
   device: text("device"),
   firstAt: timestamp("first_at", { withTimezone: true }).notNull().defaultNow(),
   lastAt: timestamp("last_at", { withTimezone: true }).notNull().defaultNow(),
+  // set by an admin: the app on every PC goes back to what is online (zero: empty; date: the last copy before that moment)
+  resetAt: timestamp("reset_at", { withTimezone: true }),
+  resetMode: text("reset_mode"),             // zero | date
 }, (t) => [primaryKey({ columns: [t.userId, t.app] }), index("user_apps_app").on(t.app, t.lastAt)]);
 
 /** Refresh tokens (stored hashed): one per signed-in PC. */
