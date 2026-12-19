@@ -7,7 +7,7 @@ Un seul projet **Next.js** :
 - **l'API** : les applications y créent un compte, envoient leurs sauvegardes chiffrées, les récupèrent et se synchronisent ;
 - **l'administration**, à l'adresse principale du site : connexion admin, puis le nombre d'utilisateurs, leurs sauvegardes, leurs pays et leur historique.
 
-Le site n'a pas de page pour le public. Les utilisateurs ne passent que par les applications.
+Une seule page publique : **[/telecharger](https://nova-all-backend.vercel.app/telecharger)**, avec un bouton de téléchargement par application (Nova Argent, Nova Tâches, Nova Notes, Nova Authentificateur, NovaDock). Les fichiers sont dans `public/telecharger/` ; pour une nouvelle version, lancer `publier.ps1` dans nova-all-in-one puis faire commit et push ici.
 
 | | |
 |---|---|

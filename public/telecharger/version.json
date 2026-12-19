@@ -1,0 +1,31 @@
+{
+    "date":  "2026-12-19",
+    "files":  [
+                  {
+                      "icon":  "Nova-Argent.png",
+                      "file":  "Nova-Argent.exe",
+                      "size":  7150080
+                  },
+                  {
+                      "icon":  "Nova-Taches.png",
+                      "file":  "Nova-Taches.exe",
+                      "size":  12513792
+                  },
+                  {
+                      "icon":  "Nova-Notes.png",
+                      "file":  "Nova-Notes.exe",
+                      "size":  12513792
+                  },
+                  {
+                      "icon":  "Nova-Authentificateur.png",
+                      "file":  "Nova-Authentificateur.exe",
+                      "size":  12513792
+                  },
+                  {
+                      "icon":  "NovaDock.png",
+                      "file":  "NovaDock.exe",
+                      "size":  1771520
+                  }
+              ],
+    "version":  "3.18.0.0"
+}

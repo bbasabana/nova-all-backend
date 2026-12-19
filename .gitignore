@@ -7,4 +7,4 @@ out/
 .vercel/
 test-data/
 *.tsbuildinfo
-next-env.d.ts
+next-env.d.ts.test-data/
