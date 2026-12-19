@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { NovaLogo, Icon } from "./logo";
 
 type Day = { jour: string; synchros: number; inscrits: number };
@@ -334,72 +334,211 @@ function UserTable({ list, onOpen, empty }: { list: UserRow[]; onOpen: (id: stri
 }
 
 type Copy = { path: string; app: string; kind: string; size: number; nb: number; device: string | null; updated_at: string; user_id: string; email: string };
+type Person = { id: string; email: string; copies: Copy[]; total: number; last: string; apps: Record<string, number> };
+
+/** Pages of `per` rows: « ‹ 1 2 3 › », with how many there are in all. */
+function usePages<T>(list: T[], per: number, reset: unknown) {
+  const [page, setPage] = useState(0);
+  useEffect(() => setPage(0), [reset]);
+  const pages = Math.max(1, Math.ceil(list.length / per));
+  const p = Math.min(page, pages - 1);
+  return { rows: list.slice(p * per, p * per + per), page: p, pages, setPage, from: list.length ? p * per + 1 : 0, to: Math.min(list.length, p * per + per), total: list.length };
+}
+function Pager({ pg, unit }: { pg: { page: number; pages: number; setPage: (n: number) => void; from: number; to: number; total: number }; unit: string }) {
+  if (pg.total === 0) return null;
+  const nums: (number | "…")[] = [];
+  for (let i = 0; i < pg.pages; i++) if (i === 0 || i === pg.pages - 1 || Math.abs(i - pg.page) <= 1) nums.push(i); else if (nums[nums.length - 1] !== "…") nums.push("…");
+  return (
+    <div className="pager">
+      <span className="sub">{fr.format(pg.from)}–{fr.format(pg.to)} sur {fr.format(pg.total)} {unit}</span>
+      <div className="grow" />
+      {pg.pages > 1 && <>
+        <button className="mini" disabled={pg.page === 0} onClick={() => pg.setPage(pg.page - 1)}>‹ Précédent</button>
+        {nums.map((n, i) => n === "…" ? <span key={"g" + i} className="muted">…</span> : <button key={n} className={"mini" + (n === pg.page ? " on" : "")} onClick={() => pg.setPage(n)}>{n + 1}</button>)}
+        <button className="mini" disabled={pg.page >= pg.pages - 1} onClick={() => pg.setPage(pg.page + 1)}>Suivant ›</button>
+      </>}
+    </div>
+  );
+}
+async function downloadCopy(token: string, userId: string, path: string) {
+  const r = await fetch("/api/admin/copie?user_id=" + userId + "&path=" + encodeURIComponent(path), { headers: { Authorization: "Bearer " + token } });
+  if (!r.ok) { const j = await r.json().catch(() => null); throw new Error(j?.message ?? `Le serveur a refusé (${r.status}).`); }
+  const name = /filename="([^"]+)"/.exec(r.headers.get("content-disposition") ?? "")?.[1] ?? "copie.nova";
+  const url = URL.createObjectURL(await r.blob());
+  const a = document.createElement("a"); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+/**
+ * Backups, one line per person: their apps, how many copies, how big, the last one.
+ * Click a person (or pick them in the list) to see only their copies, filter by app and type, download one.
+ */
 function Backups({ token, tick, onOpen }: { token: string; tick: number; onOpen: (id: string) => void }) {
   const [list, setList] = useState<Copy[] | null>(null);
   const [err, setErr] = useState("");
   const [q, setQ] = useState("");
-  const [f, setF] = useState<"tous" | "argent" | "taches" | "notes" | "auth" | "jour" | "manuel" | "ancienne">("tous");
+  const [app, setApp] = useState("tous");
+  const [kind, setKind] = useState("tous");
+  const [who, setWho] = useState<string>("");
+  const [busy, setBusy] = useState("");
   useEffect(() => { api<{ sauvegardes: Copy[] }>("GET", "/api/admin/sauvegardes", undefined, token).then((d) => setList(d.sauvegardes)).catch((e) => setErr((e as Error).message)); }, [token, tick]);
+  const people = useMemo(() => {
+    const m = new Map<string, Person>();
+    for (const c of list ?? []) {
+      const p = m.get(c.user_id) ?? { id: c.user_id, email: c.email, copies: [], total: 0, last: c.updated_at, apps: {} };
+      p.copies.push(c); p.total += c.size; p.apps[c.app] = (p.apps[c.app] ?? 0) + 1;
+      if (c.updated_at > p.last) p.last = c.updated_at;
+      m.set(c.user_id, p);
+    }
+    return [...m.values()].sort((a, b) => b.last.localeCompare(a.last));
+  }, [list]);
+  const needle = q.trim().toLowerCase();
+  const shownPeople = people.filter((p) => (!needle || p.email.includes(needle)) && (app === "tous" || p.apps[app]));
+  const person = people.find((p) => p.id === who) ?? null;
+  const copies = person ? person.copies.filter((c) => (app === "tous" || c.app === app) && (kind === "tous" || c.kind === kind)) : [];
+  const pgPeople = usePages(shownPeople, 15, needle + app);
+  const pgCopies = usePages(copies, 15, who + app + kind);
   if (err) return <div className="card error">{err}</div>;
   if (!list) return <div className="card empty">Chargement…</div>;
-  const needle = q.trim().toLowerCase();
-  const shown = list.filter((c) => (f === "tous" || c.app === f || c.kind === f) && (!needle || c.email.includes(needle) || (c.device ?? "").toLowerCase().includes(needle)));
-  const total = shown.reduce((n, c) => n + c.size, 0);
+  const dl = async (c: Copy) => { setBusy(c.path); setErr(""); try { await downloadCopy(token, c.user_id, c.path); } catch (e) { setErr((e as Error).message); } setBusy(""); };
   return (
     <div className="card">
-      <div className="card-head">
-        <Chips value={f} onChange={setF} options={[["tous", `Toutes (${list.length})`], ["argent", "Nova Argent"], ["taches", "Nova Tâches"], ["notes", "Nova Notes"], ["auth", "Authentificateur"], ["jour", "Automatiques"], ["manuel", "Manuelles"], ["ancienne", "Anciennes"]]} />
+      <div className="toolbar">
+        <label className="field">
+          <span>Personne</span>
+          <select className="input select" value={who} onChange={(e) => setWho(e.target.value)}>
+            <option value="">Toutes les personnes ({people.length})</option>
+            {people.map((p) => <option key={p.id} value={p.id}>{p.email} · {p.copies.length}</option>)}
+          </select>
+        </label>
+        <label className="field">
+          <span>Application</span>
+          <select className="input select" value={app} onChange={(e) => setApp(e.target.value)}>
+            <option value="tous">Toutes</option>
+            {APPS.map((a) => <option key={a} value={a}>Nova {appName(a)}</option>)}
+          </select>
+        </label>
+        {person && (
+          <label className="field">
+            <span>Type</span>
+            <select className="input select" value={kind} onChange={(e) => setKind(e.target.value)}>
+              <option value="tous">Tous</option>
+              {Object.entries(kinds).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
+          </label>
+        )}
         <div className="grow" />
-        <input className="input search" placeholder="Chercher un e-mail ou un PC" value={q} onChange={(e) => setQ(e.target.value)} />
+        {!person && <input className="input search" placeholder="Chercher une personne" value={q} onChange={(e) => setQ(e.target.value)} />}
       </div>
-      <div className="sub" style={{ marginTop: 10 }}>{fr.format(shown.length)} sauvegardes · {size(total)}</div>
-      {shown.length === 0 ? <div className="empty">{list.length === 0 ? "Aucune sauvegarde en ligne pour l'instant." : "Aucune sauvegarde ne correspond."}</div> : (
-        <div style={{ overflowX: "auto" }}>
-          <table className="table">
-            <thead><tr><th>Date</th><th>Compte</th><th>Application</th><th>Type</th><th>PC</th><th className="num">Éléments</th><th className="num">Taille</th></tr></thead>
-            <tbody>{shown.map((c) => (
-              <tr key={c.path} className="clickable" onClick={() => onOpen(c.user_id)}>
-                <td>{when(c.updated_at)}</td>
-                <td><span className="avatar">{c.email[0]?.toUpperCase()}</span>{c.email}</td>
-                <td><AppTag a={c.app} /></td>
-                <td>{kinds[c.kind] ?? c.kind}</td>
-                <td>{c.device ?? <span className="muted">—</span>}</td>
-                <td className="num">{fr.format(c.nb)}</td>
-                <td className="num">{size(c.size)}</td>
-              </tr>
-            ))}</tbody>
-          </table>
-        </div>
+
+      {!person ? (
+        shownPeople.length === 0 ? <div className="empty">{people.length === 0 ? "Aucune sauvegarde en ligne pour l'instant." : "Personne ne correspond."}</div> : (
+          <>
+            <table className="table">
+              <thead><tr><th>Personne</th><th>Applications sauvegardées</th><th className="num">Copies</th><th className="num">Taille</th><th>Dernière sauvegarde</th><th /></tr></thead>
+              <tbody>{pgPeople.rows.map((p) => (
+                <tr key={p.id} className="clickable" onClick={() => setWho(p.id)}>
+                  <td><span className="u-cell"><span className="avatar">{p.email[0]?.toUpperCase()}</span>{p.email}</span></td>
+                  <td>{APPS.filter((a) => p.apps[a]).map((a) => <span key={a} className={`tag tag-${a}`}>{appName(a)} · {p.apps[a]}</span>)}</td>
+                  <td className="num">{fr.format(p.copies.length)}</td>
+                  <td className="num">{size(p.total)}</td>
+                  <td className="nowrap">{when(p.last)}</td>
+                  <td className="num"><span className="muted">Voir ›</span></td>
+                </tr>
+              ))}</tbody>
+            </table>
+            <Pager pg={pgPeople} unit="personnes" />
+          </>
+        )
+      ) : (
+        <>
+          <div className="person-head">
+            <button className="mini" onClick={() => { setWho(""); setKind("tous"); }}>‹ Toutes les personnes</button>
+            <span className="u-cell"><span className="avatar">{person.email[0]?.toUpperCase()}</span><b>{person.email}</b></span>
+            <span className="muted">{person.copies.length} copie(s) · {size(person.total)}</span>
+            <div className="grow" />
+            <button className="btn btn-ghost" onClick={() => onOpen(person.id)}>Ouvrir sa fiche</button>
+          </div>
+          {copies.length === 0 ? <div className="empty">Aucune copie avec ces filtres.</div> : (
+            <>
+              <table className="table">
+                <thead><tr><th>Date</th><th>Application</th><th>Type</th><th>PC</th><th className="num">Éléments</th><th className="num">Taille</th><th /></tr></thead>
+                <tbody>{pgCopies.rows.map((c) => (
+                  <tr key={c.path}>
+                    <td className="nowrap">{when(c.updated_at)}</td>
+                    <td><AppTag a={c.app} /></td>
+                    <td>{kinds[c.kind] ?? c.kind}</td>
+                    <td>{c.device ?? <span className="muted">—</span>}</td>
+                    <td className="num">{fr.format(c.nb)}</td>
+                    <td className="num">{size(c.size)}</td>
+                    <td className="num"><button className="mini" disabled={!!busy} onClick={() => dl(c)}>{busy === c.path ? "…" : "Télécharger"}</button></td>
+                  </tr>
+                ))}</tbody>
+              </table>
+              <Pager pg={pgCopies} unit="copies" />
+            </>
+          )}
+        </>
       )}
     </div>
   );
 }
 
 type Act = { at: string; type: string; app: string | null; detail?: string | null; size: number | null; device: string | null; pays: string | null; ville: string | null; user_id: string; email: string; erreur?: string | null };
+/** Everything that happened, newest first, 25 per page; filter by kind, person and app. */
 function Activity({ token, tick, onOpen }: { token: string; tick: number; onOpen: (id: string) => void }) {
   const [list, setList] = useState<Act[] | null>(null);
   const [err, setErr] = useState("");
-  const [f, setF] = useState<"tout" | "inscription" | "connexion" | "sauvegarde" | "restauration" | "maj" | "securite">("tout");
+  const [f, setF] = useState("tout");
+  const [who, setWho] = useState("");
+  const [app, setApp] = useState("tous");
   useEffect(() => { api<{ activite: Act[] }>("GET", "/api/admin/activite", undefined, token).then((d) => setList(d.activite)).catch((e) => setErr((e as Error).message)); }, [token, tick]);
+  const people = useMemo(() => { const m = new Map<string, string>(); for (const a of list ?? []) m.set(a.user_id, a.email); return [...m.entries()].sort((a, b) => a[1].localeCompare(b[1])); }, [list]);
+  const security = ["code faux", "code de récupération", "nouveau mot de passe", "bloqué par l'admin", "débloqué par l'admin", "connexion refusée (bloqué)"];
+  const shown = (list ?? []).filter((a) => (f === "tout" || (f === "securite" ? security.includes(a.type) : f === "restauration" ? a.type.startsWith("restauration") : f === "maj" ? a.type === "mise à jour" || a.type === "première utilisation" : a.type === f))
+    && (!who || a.user_id === who) && (app === "tous" || a.app === app));
+  const pg = usePages(shown, 25, f + who + app);
   if (err) return <div className="card error">{err}</div>;
   if (!list) return <div className="card empty">Chargement…</div>;
-  const security = ["code faux", "code de récupération", "nouveau mot de passe", "bloqué par l'admin", "débloqué par l'admin", "connexion refusée (bloqué)"];
-  const shown = list.filter((a) => f === "tout" || (f === "securite" ? security.includes(a.type) : f === "restauration" ? a.type.startsWith("restauration") : f === "maj" ? a.type === "mise à jour" || a.type === "première utilisation" : a.type === f));
   return (
     <div className="card">
-      <Chips value={f} onChange={setF} options={[["tout", "Tout"], ["inscription", "Inscriptions"], ["connexion", "Connexions"], ["sauvegarde", "Sauvegardes"], ["restauration", "Restaurations"], ["maj", "Mises à jour"], ["securite", "Sécurité"]]} />
-      {shown.length === 0 ? <div className="empty">Rien pour l&apos;instant.</div> : (
-        <ul className="timeline">{shown.map((j, i) => (
-          <li key={i} className="clickable" onClick={() => onOpen(j.user_id)}>
-            <span className={`bullet b-${bulletOf(j.type)}`} />
-            <div style={{ minWidth: 0 }}>
-              <b>{labelOf(j.type, j.app, j.detail)}</b>
-              <span className="muted"> · {j.email}</span>{j.size != null && <span className="muted"> · {size(j.size)}</span>}
-              {j.erreur && <div className="err-line">{j.erreur}</div>}
-              <div className="sub">{when(j.at)} · {j.device ?? "PC inconnu"} · {j.pays ? <>{flag(j.pays)} {j.ville ? `${j.ville}, ` : ""}{country(j.pays)}</> : "lieu inconnu"}</div>
-            </div>
-          </li>
-        ))}</ul>
+      <div className="toolbar">
+        <label className="field">
+          <span>Quoi</span>
+          <select className="input select" value={f} onChange={(e) => setF(e.target.value)}>
+            <option value="tout">Tout</option><option value="inscription">Inscriptions</option><option value="connexion">Connexions</option><option value="sauvegarde">Sauvegardes</option>
+            <option value="restauration">Restaurations</option><option value="maj">Mises à jour</option><option value="securite">Sécurité</option>
+          </select>
+        </label>
+        <label className="field">
+          <span>Personne</span>
+          <select className="input select" value={who} onChange={(e) => setWho(e.target.value)}>
+            <option value="">Toutes ({people.length})</option>
+            {people.map(([id, email]) => <option key={id} value={id}>{email}</option>)}
+          </select>
+        </label>
+        <label className="field">
+          <span>Application</span>
+          <select className="input select" value={app} onChange={(e) => setApp(e.target.value)}>
+            <option value="tous">Toutes</option>
+            {APPS.map((a) => <option key={a} value={a}>Nova {appName(a)}</option>)}
+          </select>
+        </label>
+      </div>
+      {shown.length === 0 ? <div className="empty">Rien avec ces filtres.</div> : (
+        <>
+          <ul className="timeline">{pg.rows.map((j, i) => (
+            <li key={pg.page + "-" + i} className="clickable" onClick={() => onOpen(j.user_id)}>
+              <span className={`bullet b-${bulletOf(j.type)}`} />
+              <div style={{ minWidth: 0 }}>
+                <b>{labelOf(j.type, j.app, j.detail)}</b>
+                <span className="muted"> · {j.email}</span>{j.size != null && <span className="muted"> · {size(j.size)}</span>}
+                {j.erreur && <div className="err-line">{j.erreur}</div>}
+                <div className="sub">{when(j.at)} · {j.device ?? "PC inconnu"} · {j.pays ? <>{flag(j.pays)} {j.ville ? `${j.ville}, ` : ""}{country(j.pays)}</> : "lieu inconnu"}</div>
+              </div>
+            </li>
+          ))}</ul>
+          <Pager pg={pg} unit="événements" />
+        </>
       )}
     </div>
   );
