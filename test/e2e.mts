@@ -250,6 +250,8 @@ r = await call("POST", "/api/admin/reinitialiser", { user_id: uid, app: "toutes"
 check("admin : tout remettre à zéro", r.status === 200);
 r = await call("GET", "/api/sauvegardes", undefined, j3.access_token);
 check("plus aucune sauvegarde", (await r.json() as any[]).length === 0);
+r = await call("POST", "/api/admin/reinitialiser", { user_id: uid, app: "notes", mode: "zero" }, ad.access_token);
+check("rien à réinitialiser : refusé", r.status === 409);
 r = await call("GET", "/api/sauvegardes?app=taches", undefined, j3.access_token);
 check("l'app reçoit la remise (zéro)", /\|zero$/.test(r.headers.get("x-nova-reset") ?? ""));
 r = await call("GET", "/api/admin/utilisateur?id=" + uid, undefined, ad.access_token);

@@ -1,5 +1,5 @@
 export const dynamic = "force-dynamic";
-import { and, eq, gt } from "drizzle-orm";
+import { and, count, eq, gt, inArray } from "drizzle-orm";
 import { route, fail, body } from "@/lib/http";
 import { schema } from "@/lib/db";
 import { APPS } from "@/lib/copies";
@@ -26,6 +26,8 @@ export const POST = route("admin", async (req, { db, who }) => {
   }
   const [u] = await db.select({ id: users.id, conseil: users.conseilPath }).from(users).where(eq(users.id, b.user_id)).limit(1);
   if (!u) return fail(404, "not_found", "Utilisateur introuvable.");
+  const [{ n }] = await db.select({ n: count() }).from(sauvegardes).where(and(eq(sauvegardes.userId, u.id), inArray(sauvegardes.app, apps), ...(cut ? [gt(sauvegardes.updatedAt, cut)] : [])));
+  if (Number(n) === 0) return fail(409, "nothing", "Aucune sauvegarde à supprimer : rien à réinitialiser.");
   const now = new Date();
   let total = 0;
   const gone: string[] = [];

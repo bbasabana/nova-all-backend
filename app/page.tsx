@@ -550,7 +550,7 @@ function flag(code: string) { return code.length === 2 ? String.fromCodePoint(..
 function size(o: number | null) { if (o == null) return ""; return o < 1024 ? `${o} o` : o < 1048576 ? `${Math.round(o / 1024)} Ko` : `${(o / 1048576).toFixed(1)} Mo`; }
 
 type Restore = { at: string; app: string; path: string | null; kind: string | null; copie_du: string | null; ok: boolean; erreur: string | null; source: string; device: string | null; pays: string | null; ville: string | null };
-type DetailApp = { app: string; version: string | null; device: string | null; depuis: string; dernier: string; sauvegardes: number; derniere_sauvegarde: string | null; restaurations: number };
+type DetailApp = { app: string; version: string | null; device: string | null; depuis: string; dernier: string; sauvegardes: number; derniere_sauvegarde: string | null; restaurations: number; reinitialise: string | null; reinit_mode: string | null };
 type Detail = {
   id: string; email: string; created_at: string; last_seen: string | null; pays: string | null; ville: string | null;
   bloque: string | null; raison: string | null; apps: DetailApp[];
@@ -619,6 +619,11 @@ function UserPanel({ id, token, onClose, onChat, onChanged }: { id: string; toke
     try { await api("POST", "/api/admin/sauvegarde-supprimer", { user_id: id, path }, token); reload(); onChanged(); } catch (e) { setErr((e as Error).message); }
     setBusy("");
   };
+  const resetCount = (() => {
+    if (!d) return 0;
+    const list = d.sauvegardes.filter((c) => rApp === "toutes" || c.app === rApp);
+    return rMode === "zero" ? list.length : list.filter((c) => new Date(c.updated_at).getTime() > new Date(rWhen).getTime()).length;
+  })();
   const failed = d ? d.restaurations.filter((r) => !r.ok).length : 0;
   const inApp = <T extends { app: string | null }>(l: T[]) => l.filter((x) => appF === "tous" || x.app === appF);
   const updates = d ? d.journal.filter((j) => j.type === "mise à jour" || j.type === "première utilisation") : [];
@@ -677,16 +682,15 @@ function UserPanel({ id, token, onClose, onChat, onChanged }: { id: string; toke
                 </label>
               )}
             </div>
+            {d.apps.filter((a) => a.reinitialise && (rApp === "toutes" || a.app === rApp)).map((a) => (
+              <div key={a.app} className="sub" style={{ marginTop: 6 }}>Nova {appName(a.app)} : déjà {a.reinit_mode === "date" ? "ramenée à une date" : "remise à zéro"} le {when(a.reinitialise)}.</div>
+            ))}
             <div className="sub" style={{ marginTop: 8 }}>
-              {(() => {
-                const list = d.sauvegardes.filter((c) => rApp === "toutes" || c.app === rApp);
-                const n = rMode === "zero" ? list.length : list.filter((c) => new Date(c.updated_at).getTime() > new Date(rWhen).getTime()).length;
-                return <b>{n} sauvegarde(s) seront supprimées.</b>;
-              })()}
+              <b>{resetCount === 0 ? "Aucune sauvegarde à supprimer : rien à réinitialiser." : `${resetCount} sauvegarde(s) seront supprimées.`}</b>
             </div>
             <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 10 }}>
               <button className="btn btn-ghost" onClick={() => setResetting(false)}>Annuler</button>
-              <button className="btn btn-danger" disabled={busy === "reset"} onClick={reset}>{busy === "reset" ? "…" : rMode === "zero" ? "Remettre à zéro" : "Revenir à cette date"}</button>
+              <button className="btn btn-danger" disabled={busy === "reset" || resetCount === 0} onClick={reset}>{busy === "reset" ? "…" : rMode === "zero" ? "Remettre à zéro" : "Revenir à cette date"}</button>
             </div>
           </div>
         )}
