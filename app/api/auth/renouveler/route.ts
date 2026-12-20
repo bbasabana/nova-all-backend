@@ -10,7 +10,9 @@ export const POST = route("public", async (req, { db }) => {
   const h = sha256(String(b?.refresh_token ?? ""));
   const [s] = await db.select().from(schema.sessions).where(and(eq(schema.sessions.tokenHash, h), gt(schema.sessions.expiresAt, new Date()))).limit(1);
   if (!s) return fail(401, "invalid_refresh", "Ta connexion a expiré : reconnecte-toi.");
-  await db.delete(schema.sessions).where(eq(schema.sessions.id, s.id));      // one use: a new token every time
+  // a new token every time; the old one still works 2 minutes (two Nova apps of the same PC may renew at the same moment)
+  const grace = new Date(Date.now() + 120000);
+  if (s.expiresAt.getTime() > grace.getTime()) await db.update(schema.sessions).set({ expiresAt: grace }).where(eq(schema.sessions.id, s.id));
   const [u] = await db.select().from(schema.users).where(eq(schema.users.id, s.userId)).limit(1);
   if (!u) return fail(401, "invalid_refresh", "Ta connexion a expiré : reconnecte-toi.");
   if (u.blockedAt) return fail(403, "account_blocked", blockedMessage(u.blockedReason));

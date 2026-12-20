@@ -65,7 +65,7 @@ r = await call("POST", "/api/auth/renouveler", { refresh_token: j2.refresh_token
 const j3 = await r.json() as any;
 check("renouvellement", r.status === 200 && !!j3.access_token && j3.refresh_token !== j2.refresh_token);
 r = await call("POST", "/api/auth/renouveler", { refresh_token: j2.refresh_token });
-check("ancien jeton refusé", r.status === 401);
+check("ancien jeton encore bon 2 minutes (deux apps du même PC)", r.status === 200);
 
 // delete
 r = await call("POST", "/api/sauvegardes/supprimer", { paths: [p] }, j3.access_token);
