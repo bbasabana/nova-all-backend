@@ -32,11 +32,22 @@ export async function ensureDefaultAdmin(): Promise<{ created: boolean; email: s
   return { created: true, email, file };
 }
 
+/** The database did not answer (asleep, restarting, connection cut), as opposed to a refused query. */
+export function connectionLost(e: unknown): boolean {
+  for (let x = e as { code?: string; cause?: unknown } | undefined, i = 0; x && i < 5; x = x.cause as typeof x, i++)
+    if (/^(CONNECT_TIMEOUT|CONNECTION_(CLOSED|ENDED|DESTROYED)|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EPIPE|ENOTFOUND|EAI_AGAIN|57P0[123]|08\w{3})$/.test(String(x.code ?? ""))) return true;
+  return false;
+}
+
 /** Tables created or updated (drizzle/ migrations), then the default admin. Once per server instance. */
 export function ready(): Promise<void> {
   g.__novaReady ??= (async () => {
     const { migrate } = await database();
-    await migrate();
+    // a sleeping database needs a few seconds to wake up: try again before giving up
+    for (let turn = 1; ; turn++) {
+      try { await migrate(); break; }
+      catch (e) { if (turn >= 3 || !connectionLost(e)) throw e; await new Promise((r) => setTimeout(r, 1500 * turn)); }
+    }
     const a = await ensureDefaultAdmin();
     if (a.created) console.log(`Admin par défaut créé : ${a.email}` + (a.file ? ` (mot de passe dans ${a.file})` : " (mot de passe : ADMIN_PASSWORD)"));
   })().catch((e) => { g.__novaReady = undefined; throw e; });

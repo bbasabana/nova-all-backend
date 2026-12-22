@@ -1,5 +1,5 @@
 import { getDb } from "./db";
-import { ready } from "./init";
+import { connectionLost, ready } from "./init";
 import { readAccess } from "./security";
 import { eq } from "drizzle-orm";
 import { schema } from "./db";
@@ -36,7 +36,7 @@ export function route(role: "public" | "user" | "admin", fn: (req: Request, ctx:
     try { await ready(); }
     catch (e) {
       console.error("démarrage", e);
-      return fail(503, "database_unreachable", "Le serveur n'arrive pas à joindre sa base de données.");
+      return fail(503, "database_unreachable", "La base de données ne répond pas (elle dort peut-être). Réessaie dans une minute.");
     }
     let who: Who = { sub: "", role: "public", email: "" };
     if (role !== "public") {
@@ -62,6 +62,7 @@ export function route(role: "public" | "user" | "admin", fn: (req: Request, ctx:
     }
     catch (e) {
       console.error(new Date().toISOString(), req.method, new URL(req.url).pathname, e);
+      if (connectionLost(e)) return fail(503, "database_unreachable", "La base de données se réveille. Réessaie dans une minute.");
       return fail(500, "server_error", "Le serveur a un problème. Réessaie plus tard.");
     }
   };

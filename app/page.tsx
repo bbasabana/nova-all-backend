@@ -75,6 +75,22 @@ const INTRO: Record<Section, string> = {
   support: "Les messages écrits depuis Nova Argent, Nova Tâches, Nova Notes et Nova Authentificateur. Réponds ici : la personne le voit dans son application.",
 };
 
+/** A password field with an eye to show or hide what is typed. */
+function PasswordInput(props: React.InputHTMLAttributes<HTMLInputElement>) {
+  const [shown, setShown] = useState(false);
+  return (
+    <div className="pw">
+      <input className="input" {...props} type={shown ? "text" : "password"} />
+      <button type="button" className="pw-eye" aria-label={shown ? "Cacher le mot de passe" : "Voir le mot de passe"} aria-pressed={shown} onClick={(e) => { e.preventDefault(); setShown(!shown); }}>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" />
+          {shown && <path d="M4 20 20 4" />}
+        </svg>
+      </button>
+    </div>
+  );
+}
+
 export default function Admin() {
   const [token, setToken] = useState<string | null>(null);
   const [email, setEmail] = useState("");
@@ -171,7 +187,7 @@ function Login({ onDone, initialError }: { onDone: (token: string, email: string
         <h1>Tableau de bord Nova</h1>
         <div className="sub">Connexion administrateur</div>
         <label className="field"><span>Adresse e-mail</span><input className="input" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
-        <label className="field"><span>Mot de passe</span><input className="input" type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} required /></label>
+        <label className="field"><span>Mot de passe</span><PasswordInput autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} required /></label>
         <div style={{ marginTop: 22 }}><button className="btn btn-primary" style={{ width: "100%" }} disabled={busy}>{busy ? "Connexion…" : "Se connecter"}</button></div>
         <div className="error">{error}</div>
       </form>
@@ -918,8 +934,8 @@ function PasswordDialog({ email, token, onClose }: { email: string; token: strin
       <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={save}>
         <h2 style={{ margin: 0, fontSize: 18 }}>Changer mon mot de passe</h2>
         <div className="sub" style={{ marginTop: 4 }}>Le nouveau mot de passe remplace celui de ADMIN_PASSWORD.</div>
-        <label className="field"><span>Nouveau mot de passe</span><input className="input" type="password" autoComplete="new-password" value={a} onChange={(e) => setA(e.target.value)} /></label>
-        <label className="field"><span>Encore une fois</span><input className="input" type="password" autoComplete="new-password" value={b} onChange={(e) => setB(e.target.value)} /></label>
+        <label className="field"><span>Nouveau mot de passe</span><PasswordInput autoComplete="new-password" value={a} onChange={(e) => setA(e.target.value)} /></label>
+        <label className="field"><span>Encore une fois</span><PasswordInput autoComplete="new-password" value={b} onChange={(e) => setB(e.target.value)} /></label>
         <div className={ok ? "success" : "error"}>{msg}</div>
         <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 8 }}>
           <button type="button" className="btn btn-ghost" onClick={onClose}>Fermer</button>
