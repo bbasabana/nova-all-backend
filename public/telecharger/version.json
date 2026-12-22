@@ -1,31 +1,31 @@
 {
-    "date":  "2026-12-20",
+    "date":  "2026-12-22",
     "files":  [
                   {
                       "icon":  "Nova-Argent.png",
                       "file":  "Nova-Argent.exe",
-                      "size":  7512576
+                      "size":  7567872
                   },
                   {
                       "icon":  "Nova-Taches.png",
                       "file":  "Nova-Taches.exe",
-                      "size":  13148160
+                      "size":  13244928
                   },
                   {
                       "icon":  "Nova-Notes.png",
                       "file":  "Nova-Notes.exe",
-                      "size":  13148160
+                      "size":  13244928
                   },
                   {
                       "icon":  "Nova-Authentificateur.png",
                       "file":  "Nova-Authentificateur.exe",
-                      "size":  13148160
+                      "size":  13244928
                   },
                   {
                       "icon":  "NovaDock.png",
                       "file":  "NovaDock.exe",
-                      "size":  1862144
+                      "size":  1875968
                   }
               ],
-    "version":  "3.28.0.0"
+    "version":  "3.29.0.0"
 }
