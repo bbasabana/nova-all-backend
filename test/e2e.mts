@@ -52,6 +52,19 @@ check("chemin d'un autre refusé", r.status === 403);
 r = await call("GET", "/api/sauvegardes", undefined, "faux");
 check("sans connexion refusé", r.status === 401);
 
+// a bill (PDF or photo): kept apart from the copies
+const pp = `${uid}/argent/piece-abc.nova`;
+r = await call("PUT", `/api/sauvegardes?path=${encodeURIComponent(pp)}&app=argent&kind=piece&nb=1&device=pc1`, undefined, j2.access_token, blob);
+check("facture jointe envoyée", r.status === 200);
+r = await call("GET", "/api/sauvegardes?app=argent", undefined, j2.access_token);
+check("elle n'est pas dans la liste des sauvegardes", (await r.json() as any[]).every((x) => x.kind !== "piece"));
+r = await call("GET", "/api/sauvegardes?app=argent&kind=piece", undefined, j2.access_token);
+check("elle est dans la liste des factures jointes", (await r.json() as any[]).length === 1);
+r = await call("GET", "/api/sauvegardes/fichier?path=" + encodeURIComponent(pp), undefined, j2.access_token);
+check("facture jointe récupérée", r.status === 200 && new Uint8Array(await r.arrayBuffer()).length === 5000);
+r = await call("POST", "/api/sauvegardes/supprimer", { paths: [pp] }, j2.access_token);
+check("facture jointe supprimée", (await r.json() as any).supprimees === 1);
+
 // another user cannot see or overwrite
 r = await call("POST", "/api/auth/inscription", { email: "marie@mail.com", password: clientSecret("marie@mail.com", "secret-marie") });
 const m = await r.json() as any;

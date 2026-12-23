@@ -17,7 +17,7 @@ export async function stats(db: Awaited<ReturnType<typeof getDb>>) {
     one(db.select({ n: count() }).from(synchros).where(gt(synchros.at, day))),
     one(db.select({ n: count() }).from(synchros).where(gt(synchros.at, week))),
     one(db.select({ n: count() }).from(synchros)),
-    one(db.select({ n: count(), octets: sum(sauvegardes.size) }).from(sauvegardes)),
+    one(db.select({ n: sql<number>`count(*) filter (where ${sauvegardes.kind} <> 'piece')`, octets: sum(sauvegardes.size) }).from(sauvegardes)),
     one(db.select({ n: count() }).from(sauvegardes).where(eq(sauvegardes.kind, "ancienne"))),
   ]);
   const [r7, rKo, msgNl] = await Promise.all([
@@ -44,7 +44,7 @@ export async function stats(db: Awaited<ReturnType<typeof getDb>>) {
     synchros: sql<number>`(select count(*) from synchros s where s.user_id = "users"."id")`,
     apps: sql<string | null>`(select string_agg(a.app || ':' || coalesce(a.version, '') || ':' || to_char(a.last_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), ',') from user_apps a where a.user_id = "users"."id")`,
     copies: sql<string | null>`(select string_agg(distinct b.app, ',') from sauvegardes b where b.user_id = "users"."id")`,
-    derniere_copie: sql<string | null>`(select max(b.updated_at) from sauvegardes b where b.user_id = "users"."id")`,
+    derniere_copie: sql<string | null>`(select max(b.updated_at) from sauvegardes b where b.user_id = "users"."id" and b.kind <> 'piece')`,
     restaurations: sql<number>`(select count(*) from restaurations r where r.user_id = "users"."id")`,
     bloque: users.blockedAt, last_seen: users.lastSeen,
   }).from(users).orderBy(desc(users.createdAt)).limit(500);

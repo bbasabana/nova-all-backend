@@ -1,8 +1,8 @@
 export const dynamic = "force-dynamic";
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, ne, sql } from "drizzle-orm";
 import { route, fail } from "@/lib/http";
 import { schema } from "@/lib/db";
-import { cols, row } from "@/lib/copies";
+import { PIECE, cols, row } from "@/lib/copies";
 
 const { users, sauvegardes, synchros, evenements, sessions, restaurations, messages, userApps } = schema;
 const iso = (d: Date | null) => (d ? new Date(d).toISOString() : null);
@@ -14,7 +14,7 @@ export const GET = route("admin", async (req, { db }) => {
   const [u] = await db.select().from(users).where(eq(users.id, id)).limit(1);
   if (!u) return fail(404, "not_found", "Utilisateur introuvable.");
   const [copies, syncs, events, pcs, rest, msgs, apps] = await Promise.all([
-    db.select(cols).from(sauvegardes).where(eq(sauvegardes.userId, id)).orderBy(desc(sauvegardes.updatedAt)).limit(200),
+    db.select(cols).from(sauvegardes).where(and(eq(sauvegardes.userId, id), ne(sauvegardes.kind, PIECE))).orderBy(desc(sauvegardes.updatedAt)).limit(200),
     db.select().from(synchros).where(eq(synchros.userId, id)).orderBy(desc(synchros.at)).limit(200),
     db.select().from(evenements).where(eq(evenements.userId, id)).orderBy(desc(evenements.at)).limit(200),
     db.select({ n: sql<number>`count(*)` }).from(sessions).where(eq(sessions.userId, id)),
